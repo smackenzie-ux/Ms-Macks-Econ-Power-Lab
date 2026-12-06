@@ -1037,7 +1037,7 @@ function graph(g){
   const col=c=>`var(--c-${c||'d'})`;
   let s=`<svg class="graph" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g.alt||'Graph for this question')}">`;
   (g.areas||[]).forEach(a=>{ s+=`<polygon class="ar" points="${pts(a.p)}" style="fill:${col(a.c||'x')}"/>`; if(a.l){ const cx=a.p.reduce((m,q)=>m+q[0],0)/a.p.length, cy=a.p.reduce((m,q)=>m+q[1],0)/a.p.length; s+=`<text class="al" x="${sx(cx)}" y="${sy(cy)+5}" text-anchor="middle">${esc(a.l)}</text>`; } });
-  (g.guides||[]).forEach(d=>{ s+=`<polyline class="gd" points="${sx(X[0])},${sy(d.y)} ${sx(d.x)},${sy(d.y)} ${sx(d.x)},${sy(Y0)}"/>`;
+  (g.guides||[]).forEach(d=>{ s+=d.v?`<polyline class="gd" points="${sx(d.x)},${sy(d.y)} ${sx(d.x)},${sy(Y0)}"/>`:`<polyline class="gd" points="${sx(X[0])},${sy(d.y)} ${sx(d.x)},${sy(d.y)} ${sx(d.x)},${sy(Y0)}"/>`;
     if(d.yl!=null) s+=`<text class="tk" x="${L-6}" y="${sy(d.y)+4}" text-anchor="end">${esc(d.yl)}</text>`; if(d.xl!=null) s+=`<text class="tk" x="${sx(d.x)}" y="${sy(Y0)+16}" text-anchor="middle">${esc(d.xl)}</text>`; });
   (g.hl||[]).forEach(d=>{ s+=`<line class="gd" x1="${sx(X[0])}" y1="${sy(d.y)}" x2="${sx(d.x2||X[1])}" y2="${sy(d.y)}"/>`; if(d.yl!=null) s+=`<text class="tk" x="${L-6}" y="${sy(d.y)+4}" text-anchor="end">${esc(d.yl)}</text>`; });
   (g.lines||[]).forEach(c=>{ s+=`<polyline class="cv${c.dash?' dash':''}" points="${pts(c.p)}" style="stroke:${col(c.c)}"/>`;
