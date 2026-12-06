@@ -62,21 +62,33 @@ any review, test or lab. A yellow bar at the top shows you are in teacher mode. 
 Within a couple of minutes the new password works and the old one stops working. Students who were remembered
 on their device are asked for the new password. Their progress is kept.
 
-## Turn on the class leaderboard (optional, about 5 minutes)
+## Turn on the gradebook (about 5 minutes, one time)
 
-The weekly Smackdown leaderboard needs somewhere to store scores. GitHub Pages can't do that, so it uses a free Google Sheet that you own.
+GitHub Pages can't store anything, so the gradebook uses a free Google Sheet that you own. Once it's on:
+students sign in with their name, class code and a 4-digit PIN they make up; every finished practice, review,
+test, final, boss battle, escape room, Smackdown, Speedrun, vocab round and Daily Drop is recorded; and their
+progress (unlocks, XP, badges, unicorns, vocab levels) follows them to any device.
 
-1. Make a new Google Sheet (name it something like "Econ Power Lab Leaderboard").
-2. Click **Extensions → Apps Script**. Delete what's there and paste everything from `leaderboard/Code.gs`.
+1. Make a new Google Sheet (name it something like "Econ Power Lab Gradebook").
+2. Click **Extensions → Apps Script**. Delete what's there and paste everything from `leaderboard/Code.gs`. Save.
    Optional: put your class codes in the `CLASS_CODES` line, like `['P1','P2','P5']`.
 3. Click **Deploy → New deployment**, choose type **Web app**, set *Execute as* **Me** and *Who has access* **Anyone**, then **Deploy**. Approve the permissions Google asks for.
-4. Copy the **Web app URL**.
-5. On GitHub, edit `index.html` and paste the URL into the SETTINGS block: `leaderboardUrl: 'https://script.google.com/…/exec',`
-   If you added class codes, list the same ones in `classCodes: ['P1','P2','P5']`. Commit.
+4. Copy the **Web app URL** and send it to Claude, who adds it to the site and republishes.
+   (Or do it yourself: on GitHub, edit `index.html`, paste the URL into the SETTINGS block as
+   `sheetUrl: 'https://script.google.com/…/exec',`, list any class codes in `classCodes: ['P1','P2']`, and commit.)
 
-Students pick a nickname and class the first time they play. Scores show up as rows in the "Scores" tab.
-To remove an inappropriate nickname, delete its row. Scores are grouped by week, so the board starts fresh every week.
-Students could fake a score if they really tried, so treat it as a fun board, not a gradebook.
+The Sheet fills these tabs by itself:
+
+- **Gradebook**: one row per student, with their best % on every activity and how many they've finished. Sort or filter it freely.
+- **Results**: every finished activity with the time, score, minutes spent and the topics missed.
+- **Students**: who has signed in. If a student forgets their PIN, clear their PIN cell and they can pick a new one.
+- **Progress**: saved progress for device syncing. Don't edit it.
+- **Scores**: the weekly Smackdown leaderboard. Delete a row to remove a nickname.
+
+Good to know: scores come from the student's browser, so a very determined student could fake one. Use it for
+practice tracking and completion, and give real grades from tests you give in class. If the Sheet can't be
+reached, students can tap "Practice without saving" and keep working; nothing is lost on their device.
+If you edit the script later, use **Deploy → Manage deployments → edit → Version: New version → Deploy** so the URL stays the same.
 
 ## How private is it?
 

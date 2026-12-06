@@ -1,0 +1,135 @@
+/**
+ * Ms. Mack's Econ Power Lab: class gradebook, saved progress and weekly Smackdown leaderboard.
+ *
+ * SETUP (one time, about 5 minutes):
+ *  1. Make a new Google Sheet. Click Extensions > Apps Script. Delete what's there and paste this whole file. Save.
+ *  2. Optional: list your class codes in CLASS_CODES below, e.g. ['P1','P2','P5'].
+ *  3. Deploy > New deployment > type "Web app". Execute as: Me. Who has access: Anyone. Deploy, and allow the permissions.
+ *  4. Copy the Web app URL and give it to Claude (or paste it into sheetUrl in index.html's SETTINGS).
+ * If you change this script later: Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy (the URL stays the same).
+ *
+ * TABS it creates and fills:
+ *  Gradebook   one row per student, best % for every activity they have finished (sort/filter freely)
+ *  Results     every finished activity: time, student, class, course, unit, activity, score, points, topics missed
+ *  Students    sign-ins, last seen, and a reset-PIN column you can clear
+ *  Progress    each student's saved progress (used to sync devices; don't edit)
+ *  Scores      Smackdown leaderboard entries
+ * To remove a student or a bad nickname, delete their row(s).
+ */
+const CLASS_CODES = [];          // e.g. ['P1','P2','P5']; empty = accept any short class code
+const MAX_SCORE = 20000;
+const BAD = /(fuck|shit|bitch|cunt|porn|nigg|faggot|slut|whore|penis|vagina|nazi|hitler|asshole|dumbass)/i;
+
+function tab_(name, header) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(header); sh.setFrozenRows(1); sh.getRange(1, 1, 1, header.length).setFontWeight('bold'); }
+  return sh;
+}
+const week_ = () => Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "YYYY-'W'ww");
+const json_ = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+const cls_ = c => String(c || '').trim().toUpperCase();
+const name_ = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+function okClass_(c) { return /^[A-Z0-9\-]{1,10}$/.test(c) && (!CLASS_CODES.length || CLASS_CODES.indexOf(c) >= 0); }
+function okName_(n) { return /^\p{L}[\p{L} .'\-]{1,39}$/u.test(n); }
+function key_(c, n) { return c + '|' + n.toLowerCase(); }
+
+/* Students tab: Class | Name | PIN hash | First seen | Last seen */
+function student_(c, n, pinHash, create) {
+  const sh = tab_('Students', ['Class', 'Name', 'PIN (hashed, clear it to let the student pick a new PIN)', 'First seen', 'Last seen']);
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) if (key_(rows[i][0], String(rows[i][1])) === key_(c, n)) {
+    const stored = String(rows[i][2] || '');
+    if (stored && stored !== pinHash) return { error: 'pin' };
+    if (!stored) sh.getRange(i + 1, 3).setValue(pinHash);
+    sh.getRange(i + 1, 5).setValue(new Date());
+    return { row: i + 1, name: rows[i][1] };
+  }
+  if (!create) return { error: 'missing' };
+  sh.appendRow([c, n, pinHash, new Date(), new Date()]);
+  return { row: sh.getLastRow(), name: n, created: true };
+}
+
+function doGet(e) {
+  const p = e.parameter || {};
+  if (p.action === 'top') return json_(top_(p));
+  return json_({ ok: true, hello: 'Econ Power Lab sheet', classes: CLASS_CODES });
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    const d = JSON.parse(e.postData.contents);
+    if (d.action === 'submit') return json_(submit_(d));
+    const c = cls_(d.cls), n = name_(d.name), pin = String(d.pin || '');
+    if (!okClass_(c)) return json_({ ok: false, error: 'class' });
+    if (!okName_(n)) return json_({ ok: false, error: 'name' });
+    if (!/^[a-f0-9]{64}$/.test(pin)) return json_({ ok: false, error: 'pin' });
+    const st = student_(c, n, pin, d.action === 'signin');
+    if (st.error) return json_({ ok: false, error: st.error });
+    if (d.action === 'signin') return json_({ ok: true, name: st.name, created: !!st.created, progress: loadProgress_(c, n) });
+    if (d.action === 'save') { saveProgress_(c, n, d.data); return json_({ ok: true }); }
+    if (d.action === 'result') { result_(c, st.name, d); return json_({ ok: true }); }
+    return json_({ ok: false, error: 'action' });
+  } catch (err) { return json_({ ok: false, error: String(err) }); }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+
+/* Progress tab: Class | Name | Saved at | JSON (split across cells if long) */
+function loadProgress_(c, n) {
+  const sh = tab_('Progress', ['Class', 'Name', 'Saved at', 'Data']);
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) if (key_(rows[i][0], String(rows[i][1])) === key_(c, n)) return rows[i].slice(3).join('') || null;
+  return null;
+}
+function saveProgress_(c, n, data) {
+  data = String(data || ''); if (data.length > 400000) throw new Error('too big');
+  const parts = []; for (let i = 0; i < data.length; i += 45000) parts.push(data.slice(i, i + 45000));
+  const sh = tab_('Progress', ['Class', 'Name', 'Saved at', 'Data']);
+  const rows = sh.getDataRange().getValues(); let r = 0;
+  for (let i = 1; i < rows.length; i++) if (key_(rows[i][0], String(rows[i][1])) === key_(c, n)) { r = i + 1; break; }
+  if (!r) { sh.appendRow([c, n, new Date()]); r = sh.getLastRow(); }
+  const width = Math.max(sh.getLastColumn() - 3, parts.length);
+  const vals = [c, n, new Date()].concat(parts); while (vals.length < width + 3) vals.push('');
+  sh.getRange(r, 1, 1, vals.length).setValues([vals]);
+}
+
+/* Results + Gradebook */
+function result_(c, n, d) {
+  const score = Math.max(0, Math.min(100, Math.round(Number(d.pct) || 0)));
+  const label = String(d.title || d.id || '').slice(0, 80);
+  tab_('Results', ['Time', 'Class', 'Student', 'Course', 'Unit', 'Activity', 'Type', 'Score %', 'Points', 'Out of', 'Topics missed', 'Minutes'])
+    .appendRow([new Date(), c, n, d.course || '', d.unit || '', label, d.kind || '', score, Number(d.points) || '', Number(d.total) || '', String(d.missed || '').slice(0, 300), Number(d.minutes) || '']);
+  const gb = tab_('Gradebook', ['Class', 'Student', 'Last active', 'Activities finished']);
+  const head = gb.getRange(1, 1, 1, gb.getLastColumn()).getValues()[0];
+  const colName = (d.course ? (d.course === 'micro' ? 'Micro ' : 'Macro ') : '') + label;
+  let col = head.indexOf(colName) + 1;
+  if (!col) { col = head.length + 1; gb.getRange(1, col).setValue(colName).setFontWeight('bold'); }
+  const rows = gb.getDataRange().getValues(); let r = 0;
+  for (let i = 1; i < rows.length; i++) if (key_(rows[i][0], String(rows[i][1])) === key_(c, n)) { r = i + 1; break; }
+  if (!r) { gb.appendRow([c, n, new Date(), 0]); r = gb.getLastRow(); }
+  const cell = gb.getRange(r, col); const prev = Number(cell.getValue());
+  if (cell.getValue() === '' ) gb.getRange(r, 4).setValue((Number(gb.getRange(r, 4).getValue()) || 0) + 1);
+  if (cell.getValue() === '' || score > prev) cell.setValue(score);
+  gb.getRange(r, 3).setValue(new Date());
+}
+
+/* Smackdown leaderboard */
+function submit_(d) {
+  const nick = String(d.nick || '').trim(), cls = cls_(d.cls), score = Math.round(Number(d.score));
+  if (!/^[A-Za-z0-9 _.\-]{2,16}$/.test(nick) || BAD.test(nick.replace(/[^a-z]/gi, ''))) return { ok: false, error: 'nickname' };
+  if (!okClass_(cls)) return { ok: false, error: 'class' };
+  if (!(score > 0 && score <= MAX_SCORE)) return { ok: false, error: 'score' };
+  tab_('Scores', ['Time', 'Week', 'Course', 'Class', 'Nickname', 'Score', 'Right', 'Answered'])
+    .appendRow([new Date(), week_(), d.course === 'macro' ? 'macro' : 'micro', cls, nick, score, Number(d.right) || 0, Number(d.answered) || 0]);
+  return { ok: true };
+}
+function top_(p) {
+  const course = p.course === 'macro' ? 'macro' : 'micro', cls = cls_(p.cls || 'ALL'), wk = week_();
+  const rows = tab_('Scores', ['Time', 'Week', 'Course', 'Class', 'Nickname', 'Score', 'Right', 'Answered']).getDataRange().getValues().slice(1)
+    .filter(r => r[1] === wk && r[2] === course && (cls === 'ALL' || r[3] === cls));
+  const best = {};
+  rows.forEach(r => { const k = r[3] + '|' + r[4]; if (!best[k] || r[5] > best[k].score) best[k] = { nick: r[4], cls: r[3], score: r[5] }; });
+  return { ok: true, week: wk, rows: Object.values(best).sort((a, b) => b.score - a.score).slice(0, 20) };
+}

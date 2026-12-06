@@ -19,7 +19,7 @@
    finalQuestions     questions in a Course Final (each course has its own 30)
    testSecondTry      true = tests also give a second try (like practice)
    bonusQuestions     most questions in a targeted Bonus Practice Test
-   leaderboardUrl     web app URL for the weekly Smackdown leaderboard (see README)
+   sheetUrl           Google Sheet web app URL for the gradebook, synced progress and leaderboard (see README)
    classCodes         your class codes for the leaderboard
    ===================================================================== */
 window.SETTINGS = {
@@ -30,7 +30,7 @@ window.SETTINGS = {
   finalQuestions: 30,
   testSecondTry: false,
   bonusQuestions: 15,
-  leaderboardUrl: '',   // paste the Google Apps Script web app URL here to turn on the class leaderboard
+  sheetUrl: '',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
   classCodes: []        // e.g. ['P1','P2','P5'] so students pick their class from a list
 };
 </script>
@@ -326,10 +326,10 @@ function gate(msg){
       saveKey(r.raw,r.teacher,$('#rem').checked); await start(r.raw,r.teacher); SFX.play('ok'); }
     catch(err){ $('#err').textContent='Something went wrong: '+err.message; } };
 }
-async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); }
+async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); const go=()=>{ $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); }; if(needStudent()) signInPage(go); else go(); }
 
 /* ================= sound, cheers, unicorns ================= */
-const WIN=['You cooked!','Locked in!','You cooked, locked in!'], LOSE=['Nope!','You’re cooked.','Wah wah.','So mid.','Gotta lock in.'];
+const WIN=['You cooked!','Locked in!','You cooked, locked in!'], LOSE=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.'];
 let lastLine={};
 function line(ok){ const L=ok?WIN:LOSE; let x; do{ x=L[Math.floor(Math.random()*L.length)]; }while(L.length>1&&x===lastLine[ok]); lastLine[ok]=x; return x; }
 const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
@@ -348,7 +348,7 @@ const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
 })();
 let cheerT=null;
 function cheer(ok,txt){ let c=$('#cheer'); if(!c){ c=h('<div id="cheer" class="cheer" role="status" aria-live="polite"></div>'); document.body.append(c); }
-  c.className='cheer '+(ok?'yes':'nope'); c.innerHTML=ok?'🦄 '+esc(txt||'You cooked!')+' 🔥':'🎺 '+esc(txt||'Wah wah…'); void c.offsetWidth; c.classList.add('show'); clearTimeout(cheerT); cheerT=setTimeout(()=>c.classList.remove('show'),ok?1500:1700); }
+  c.className='cheer '+(ok?'yes':'nope'); c.innerHTML=ok?'🦄 '+esc(txt||'You cooked!')+' 🔥':'🎺 '+esc(txt||'Uh oh…'); void c.offsetWidth; c.classList.add('show'); clearTimeout(cheerT); cheerT=setTimeout(()=>c.classList.remove('show'),ok?1500:1700); }
 function party(){ if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const cols=['#f2b705','#1d7f55','#3f7fd6','#c8364a','#6a48c2','#ff7ac8'];
   for(let i=0;i<50;i++){ const d=document.createElement('div'); d.className='confetti'; d.style.left=Math.random()*100+'vw'; d.style.background=cols[i%cols.length]; d.style.animationDelay=Math.random()*.5+'s'; d.style.animationDuration=1.4+Math.random()*1.2+'s'; document.body.append(d); setTimeout(()=>d.remove(),3400); }
@@ -377,7 +377,7 @@ function index(){
 }
 const PKEY='apecon-progress';
 let PROG={}; try{ PROG=JSON.parse(LS.getItem(PKEY)||'{}'); }catch(e){}
-const saveProg=()=>LS.setItem(PKEY,JSON.stringify(PROG));
+const saveProg=()=>{ LS.setItem(PKEY,JSON.stringify(PROG)); syncSoon(); };
 const done=id=>!!(PROG[id]&&PROG[id].done);
 const unitTopics=u=>ACTS.filter(a=>a.kind==='topic'&&a.unit===u);
 function lockReason(a){
@@ -417,6 +417,7 @@ function route(){
 }
 function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
 function home(app){
+  { const st=student(); if(st&&SHEET()&&!TEACHER){ const b=h(`<div class="row small" style="justify-content:flex-end;gap:8px;margin-bottom:8px">✅ Signed in as <b>${esc(st.name)}</b> · ${esc(st.cls)} · scores go to Ms. Mack’s gradebook <button class="btn ghost sm" type="button">Switch student</button></div>`); b.querySelector('button').onclick=switchStudent; app.append(b); } }
   app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test and bonus labs. You need ${S.passPercent}% to finish a practice.</div></div>`));
   const g=h(`<div class="grid2" style="margin-top:16px"></div>`);
   for(const c of DATA.courses){ const st=courseStats(c.id);
@@ -459,11 +460,55 @@ function coursePage(app,cid){
   w.append(h(actRow(BYID[`${cid}-final`],true)));
 }
 
+/* ================= Class sign-in, gradebook results and progress sync (Google Sheet, see README) ================= */
+const SHEET=()=>S.sheetUrl||S.leaderboardUrl||'';
+const STKEY='apecon-student', SYNCKEY='apecon-sync';
+const SYNC_KEYS=['apecon-progress','apecon-game','apecon-vocab','apecon-smack','apecon-player'];
+const student=()=>{ try{ return JSON.parse(LS.getItem(STKEY)||'null'); }catch(e){ return null; } };
+const needStudent=()=>!!SHEET()&&!TEACHER&&!student()&&!SS.getItem('apecon-offline');
+async function sha256(t){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
+async function sheetPost(o,keepalive){ const r=await fetch(SHEET(),{method:'POST',body:JSON.stringify(o),keepalive:!!keepalive}); return r.json(); }
+function snapshot(){ const o={t:Date.now()}; SYNC_KEYS.forEach(k=>{ const v=LS.getItem(k); if(v!=null) o[k]=v; }); return o; }
+function clearLocalProgress(){ SYNC_KEYS.concat([SYNCKEY]).forEach(k=>LS.removeItem(k)); }
+let syncT=null, syncBusy=false;
+function syncSoon(){ const st=student(); if(!st||!SHEET()||TEACHER) return; LS.setItem(SYNCKEY,JSON.stringify({t:Date.now(),dirty:1})); clearTimeout(syncT); syncT=setTimeout(syncNow,6000); }
+async function syncNow(keepalive){ const st=student(); if(!st||!SHEET()||TEACHER||syncBusy) return; const s=JSON.parse(LS.getItem(SYNCKEY)||'{}'); if(!s.dirty) return;
+  syncBusy=true; try{ const snap=snapshot(); const j=await sheetPost({action:'save',cls:st.cls,name:st.name,pin:st.pin,data:JSON.stringify(snap)},keepalive); if(j.ok) LS.setItem(SYNCKEY,JSON.stringify({t:snap.t,dirty:0})); }catch(e){} syncBusy=false; }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') syncNow(true); });
+function logResult(o){ const st=student(); if(!st||!SHEET()||TEACHER) return; sheetPost(Object.assign({action:'result',cls:st.cls,name:st.name,pin:st.pin},o),true).catch(()=>{}); syncSoon(); }
+function signInPage(done){
+  const app=$('#app'); app.innerHTML=''; $('#tools').hidden=true; const codes=(S.classCodes||[]).filter(Boolean);
+  const f=h(`<form class="gate card stack" autocomplete="off"><img src="avatar.svg" alt="" style="margin:0 auto"><h2>Sign in for Ms. Mack’s class</h2>
+    <div class="small">Your scores go to Ms. Mack’s gradebook, and your progress follows you to any device.</div>
+    <input name="name" maxlength="40" placeholder="First and last name" aria-label="First and last name">
+    ${codes.length?`<select name="cls" aria-label="Class"><option value="">Choose your class</option>${codes.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`:`<input name="cls" maxlength="10" placeholder="Class code (from Ms. Mack)" aria-label="Class code">`}
+    <input name="pin" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" aria-label="4-digit PIN">
+    <div class="small">First time? Make up a 4-digit PIN and remember it. Use the same name, class and PIN on every device.</div>
+    <button class="btn gold" style="justify-content:center">Sign in</button><div class="small err" role="alert"></div>
+    <button type="button" class="btn ghost sm offline" style="justify-content:center">Can’t sign in? Practice without saving to the gradebook</button></form>`);
+  app.append(f); f.name.focus();
+  f.querySelector('.offline').onclick=()=>{ SS.setItem('apecon-offline','1'); done(); };
+  f.onsubmit=async e=>{ e.preventDefault(); const err=f.querySelector('.err'); const name=f.name.value.trim().replace(/\s+/g,' '), cls=f.cls.value.trim().toUpperCase(), pin=f.pin.value.trim();
+    if(!/^\p{L}[\p{L} .'\-]{1,39}$/u.test(name)||!name.includes(' ')) return err.textContent='Type your first and last name (letters only).';
+    if(!cls) return err.textContent='Pick your class.'; if(!/^\d{4}$/.test(pin)) return err.textContent='Your PIN is 4 digits.';
+    const btn=f.querySelector('.btn.gold'); btn.disabled=true; btn.textContent='Signing in…'; err.textContent='';
+    try{ const ph=await sha256(`${cls}|${name.toLowerCase()}|${pin}|econ-power-lab`); const j=await sheetPost({action:'signin',cls,name,pin:ph});
+      if(!j.ok){ btn.disabled=false; btn.textContent='Sign in'; err.textContent=j.error==='pin'?'That PIN doesn’t match this name and class. Try again, or ask Ms. Mack to reset it.':j.error==='class'?'That class code isn’t on Ms. Mack’s list.':j.error==='name'?'Use letters only for your name.':'Something went wrong. Try again in a minute.'; return; }
+      const prev=student(); const sameKid=prev&&prev.cls===cls&&prev.name.toLowerCase()===name.toLowerCase();
+      const server=j.progress?JSON.parse(j.progress):null; const local=JSON.parse(LS.getItem(SYNCKEY)||'{}');
+      if(!sameKid&&(prev||server)) clearLocalProgress();
+      LS.setItem(STKEY,JSON.stringify({name:j.name||name,cls,pin:ph}));
+      if(server&&(!sameKid||!local.t||server.t>local.t)){ SYNC_KEYS.forEach(k=>{ if(server[k]!=null) LS.setItem(k,server[k]); else LS.removeItem(k); }); LS.setItem(SYNCKEY,JSON.stringify({t:server.t,dirty:0})); location.reload(); return; }
+      LS.setItem(SYNCKEY,JSON.stringify({t:Date.now(),dirty:1})); syncNow(); done(); }
+    catch(x){ btn.disabled=false; btn.textContent='Sign in'; err.textContent='Couldn’t reach the gradebook. Check your internet and try again.'; } };
+}
+function switchStudent(){ if(!confirm('Sign out of this student? Your progress is saved to Ms. Mack’s gradebook first.')) return; syncNow(true).finally(()=>{ clearLocalProgress(); LS.removeItem(STKEY); location.hash='#/'; location.reload(); }); }
+
 /* ================= Game layer: XP, levels, badges, hot takes, stable ================= */
 const GKEY='apecon-game';
-let G={}; try{ G=JSON.parse(localStorage.getItem(GKEY)||'{}'); }catch(e){}
+let G={}; try{ G=JSON.parse(LS.getItem(GKEY)||'{}'); }catch(e){}
 G.xp=G.xp||0; G.badges=G.badges||{}; G.st=Object.assign({correct:0,second:0,streak:0,best:0,wrong:0,smack:0,speedruns:0,bossWins:[],escapes:[],dressed:0},G.st||{}); G.dress=G.dress||{}; G.daily=G.daily||{last:'',streak:0,best:0,ans:{}};
-const saveG=()=>localStorage.setItem(GKEY,JSON.stringify(G));
+const saveG=()=>{ LS.setItem(GKEY,JSON.stringify(G)); syncSoon(); };
 const LEVELS=[[0,'Econ Rookie'],[150,'Supply Sidekick'],[400,'Demand Dynamo'],[800,'Margin Master'],[1400,'Elasticity Ace'],[2200,'Equilibrium Expert'],[3200,'Market Maven'],[4500,'Policy Pro'],[6000,'Nobel Nominee'],[8000,'Invisible Hand']];
 function levelOf(xp){ let i=0; LEVELS.forEach((l,k)=>{ if(xp>=l[0]) i=k; }); const next=LEVELS[i+1]; return {n:i+1,name:LEVELS[i][1],from:LEVELS[i][0],to:next?next[0]:null,next:next?next[1]:null}; }
 const BADGES=[
@@ -602,7 +647,10 @@ function stablePage(app){
 
 /* ================= Daily Econ Drop ================= */
 const dayKey=(off=0)=>{ const d=new Date(Date.now()+off*864e5); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-function dailyQ(){ const d=new Date(); const idx=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5); const c=DATA.courses[idx%2]; const q=c.daily[Math.floor(idx/2)%c.daily.length]; return {c,q}; }
+function dailyQ(){ const d=new Date(); const idx=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
+  const mi=DATA.courses.find(x=>x.id==='micro'); const day=s=>Math.floor(Date.parse(s+'T00:00:00Z')/864e5);
+  if(mi&&mi.dailyStart&&idx>=day(mi.dailyStart)&&idx<=day(mi.dailyEnd)) return {c:mi,q:mi.daily[(idx-day(mi.dailyStart))%mi.daily.length]};
+  const c=DATA.courses[idx%2]; const q=c.daily[Math.floor(idx/2)%c.daily.length]; return {c,q}; }
 function dailyStreak(){ const g=G.daily; if(g.last!==dayKey()&&g.last!==dayKey(-1)) return 0; return g.streak; }
 function dailyPage(app){
   const {c,q}=dailyQ(); const today=dayKey(); const doneToday=G.daily.ans[today];
@@ -618,7 +666,7 @@ function dailyPage(app){
   sub.onclick=()=>{ if(sel===null) return; n++; const ok=opts[sel].ok;
     if(!ok&&n===1){ const L=line(false); ob.querySelectorAll('.opt')[sel].classList.add('no'); ob.querySelectorAll('.opt')[sel].disabled=true; sel=null; sub.disabled=true; tries.textContent='Try 2 of 2'; fb.hidden=false; fb.className='fb no'; fb.innerHTML=`<b class="t">${esc(L)}</b>Not quite. One more try.`; SFX.play('no',L); cheer(false,L); noteAnswer(false); return; }
     const L=line(ok); SFX.play(ok?'ok':'no',L); cheer(ok,L); noteAnswer(ok,n===2);
-    const g=G.daily; g.streak=(g.last===dayKey(-1))?g.streak+1:1; g.last=today; g.best=Math.max(g.best,g.streak); g.ans[today]=ok?(n===1?'ok':'half'):'miss';
+    const g=G.daily; g.streak=(g.last===dayKey(-1))?g.streak+1:1; g.last=today; g.best=Math.max(g.best,g.streak); g.ans[today]=ok?(n===1?'ok':'half'):'miss'; logResult({id:'daily',title:'Daily Econ Drop '+today,kind:'daily',course:c.id,unit:'',pct:ok?(n===1?100:50):0,points:ok?(n===1?1:0.5):0,total:1,missed:ok?'':q.q.replace(/<[^>]+>/g,'').slice(0,80),minutes:''});
     const keys=Object.keys(g.ans).sort(); while(keys.length>60) delete g.ans[keys.shift()]; saveG();
     gainXP(ok?30+Math.min(50,5*g.streak):10); if(g.streak>=3) award('daily3'); if(g.streak>=7) award('daily7'); hotTake('daily'); show(ok,n===1); tickers(); };
 }
@@ -645,6 +693,7 @@ function runBoss(app,a){
       const over=hp<=0||hearts<=0||i+1>=order.length; sub.textContent=over?(hp<=0?'🏆 Finish him!':'See what happened'):'Next ›'; sub.onclick=()=>{ i++; over?end():ask(); }; sub.focus(); };
   }
   function end(){ const card=box.querySelector('.bq'); const won=hp<=0;
+    logResult({id:a.id,title:a.title||('Boss battle: '+B.name),kind:'boss',course:a.course,unit:a.unit.n,pct:won?100:Math.round(100*(B.hp-hp)/B.hp),points:B.hp-hp,total:B.hp,missed:won?'':'Lost the fight',minutes:''});
     if(won){ const first=!G.st.bossWins.includes(a.id); if(first){ G.st.bossWins.push(a.id); saveG(); } record(a,100); gainXP(first?150:40); checkBadges(); party(); hotTake('boss'); box.querySelector('.boss-ava').classList.add('dead'); say(B.defeat); }
     else { say('Hah! Come back when you’ve studied, little economist.'); SFX.play('no'); }
     card.innerHTML=`<div class="end"><div class="big">${won?'🏆 Victory!':'💀 Defeated'}</div><p>${won?`You beat ${esc(B.name)}${G.st.bossWins.length?` · Bosses beaten: ${G.st.bossWins.length} of 12`:''}.`:`${esc(B.name)} still has ${hp} HP. Review the unit and try again.`}</p><div class="row" style="justify-content:center"><button class="btn gold" type="button">⚔️ ${won?'Fight again':'Rematch'}</button><a class="btn ghost" href="#/course/${a.course}">Back to units</a></div></div>`;
@@ -654,9 +703,9 @@ function runBoss(app,a){
 /* ================= Escape rooms ================= */
 const normCode=s=>String(s).toUpperCase().replace(/[−–]/g,'-').replace(/[\s$,%]/g,'');
 function runEscape(app,a){
-  const R=a.unit.escape; const key='apecon-esc-'+a.id; let st; try{ st=JSON.parse(sessionStorage.getItem(key)||'null'); }catch(e){}
+  const R=a.unit.escape; const key='apecon-esc-'+a.id; let st; try{ st=JSON.parse(SS.getItem(key)||'null'); }catch(e){}
   if(!st) st={t0:Date.now(),pen:0,solved:{},hints:{}};
-  const save=()=>sessionStorage.setItem(key,JSON.stringify(st));
+  const save=()=>SS.setItem(key,JSON.stringify(st));
   const box=h(`<div class="esc"></div>`); app.append(box);
   box.innerHTML=`<div class="esc-hero"><div class="esc-title">${R.emoji} ${esc(R.title)}</div><p>${esc(R.intro)}</p><div class="esc-time">⏱ <span>0:00</span> · Hints add 30 seconds</div></div><div class="locks"></div><div class="vault card"></div>`;
   const tEl=box.querySelector('.esc-time span'); const timer=setInterval(()=>{ if(!document.body.contains(box)) return clearInterval(timer); tEl.textContent=fmtT(elapsed()); },500);
@@ -687,9 +736,9 @@ function runEscape(app,a){
       if(!ok){ fb.hidden=false; fb.className='fb no'; fb.innerHTML=`<b class="t">${esc(Ln)}</b>The vault stays shut. Try another arrangement.`; return; }
       st.end=Date.now(); save(); win(false); }; }
   function win(already){ const v=box.querySelector('.vault'); const t=fmtT(elapsed()); const best=G.escBest=G.escBest||{}; const nb=!best[a.id]||elapsed()<best[a.id];
-    if(!already){ if(nb){ best[a.id]=elapsed(); } const first=!G.st.escapes.includes(a.id); if(first) G.st.escapes.push(a.id); saveG(); record(a,100); gainXP(first?200:50); checkBadges(); party(); hotTake('escape'); }
+    if(!already){ logResult({id:a.id,title:a.title||('Escape room: '+R.title),kind:'escape',course:a.course,unit:a.unit.n,pct:100,points:Object.keys(st.hints).length+' hints',total:R.locks.length+' locks',missed:'',minutes:Math.round(elapsed()/6000)/10}); if(nb){ best[a.id]=elapsed(); } const first=!G.st.escapes.includes(a.id); if(first) G.st.escapes.push(a.id); saveG(); record(a,100); gainXP(first?200:50); checkBadges(); party(); hotTake('escape'); }
     v.innerHTML=`<div class="end"><div class="vault-h">🎉 You escaped!</div><p>${esc(R.vault.win)}</p><div class="big">${t}</div><p class="small">Best time: ${fmtT(best[a.id]||elapsed())}</p><button class="btn ghost" type="button">↻ Play again</button></div>`;
-    v.querySelector('button').onclick=()=>{ sessionStorage.removeItem(key); route(); }; }
+    v.querySelector('button').onclick=()=>{ SS.removeItem(key); route(); }; }
 }
 
 /* ================= Graph Speedrun ================= */
@@ -733,7 +782,7 @@ function speedPage(app,cid){
         const Ln=line(true); SFX.play('ok',Ln); cheer(true,Ln); noteAnswer(true); r++;
         if(r<c.speed.length){ if(sh) msg.textContent=sh.why; setTimeout(round,sh?900:350); } else finish(); };
     }
-    function finish(){ clearInterval(tm); const ms=performance.now()-t0+pen*1000; const prev=G.speedBest[cid]; const nb=!prev||ms<prev; if(nb) G.speedBest[cid]=ms; G.st.speedruns++; saveG();
+    function finish(){ clearInterval(tm); const ms=performance.now()-t0+pen*1000; const prev=G.speedBest[cid]; const nb=!prev||ms<prev; if(nb) G.speedBest[cid]=ms; G.st.speedruns++; saveG(); logResult({id:'speed-'+cid,title:'Graph Speedrun ('+(cid==='micro'?'Micro':'Macro')+') '+(ms/1000).toFixed(1)+' s',kind:'speedrun',course:cid,unit:'',pct:100,points:'',total:c.speed.length,missed:'',minutes:Math.round(ms/6000)/10});
       award('goblin'); if(ms<120000) award('sweat'); gainXP(60+Math.max(0,Math.round((240000-ms)/2000)));
       box.innerHTML=`<div class="card end"><div class="vault-h">📈 Speedrun complete!</div><div class="big">${(ms/1000).toFixed(1)} s</div><p>${pen?`Includes ${pen} s of penalties.`:'No penalties. Flawless.'} ${nb?'<b>🏆 New personal best!</b>':`Your best: ${(prev/1000).toFixed(1)} s`}</p><div class="row" style="justify-content:center"><button class="btn gold" type="button">🏁 Run it back</button><a class="btn ghost" href="#/course/${cid}">Back to units</a></div></div>`;
       box.querySelector('button').onclick=run; if(nb) party(); }
@@ -742,32 +791,32 @@ function speedPage(app,cid){
 
 /* ================= Class leaderboard (Google Sheet + Apps Script, set in SETTINGS) ================= */
 const PKEY2='apecon-player';
-const player=()=>{ try{ return JSON.parse(localStorage.getItem(PKEY2)||'null'); }catch(e){ return null; } };
-const BADWORDS=/(fuck|shit|bitch|ass|dick|cock|cunt|sex|porn|nigg|fag|slut|whore|damn|hell|penis|vagina|kill|nazi|hitler|rape)/i;
+const player=()=>{ try{ return JSON.parse(LS.getItem(PKEY2)||'null'); }catch(e){ return null; } };
+const BADWORDS=/(fuck|shit|bitch|cunt|porn|nigg|faggot|slut|whore|penis|vagina|nazi|hitler|asshole|dumbass)/i;
 function nickOk(n){ return /^[A-Za-z0-9 _.\-]{2,16}$/.test(n)&&!BADWORDS.test(n.replace(/[^a-z]/gi,'')); }
-async function lbSubmit(course,score,right,answered){ const p=player(); if(!S.leaderboardUrl||!p||!score) return false;
-  try{ await fetch(S.leaderboardUrl,{method:'POST',body:JSON.stringify({action:'submit',course,cls:p.cls,nick:p.nick,score,right,answered})}); return true; }catch(e){ return false; } }
+async function lbSubmit(course,score,right,answered){ const p=player(); if(!SHEET()||!p||!score) return false;
+  try{ await fetch(SHEET(),{method:'POST',body:JSON.stringify({action:'submit',course,cls:p.cls,nick:p.nick,score,right,answered})}); return true; }catch(e){ return false; } }
 function playerForm(onDone){
-  const p=player()||{}; const codes=(S.classCodes||[]).filter(Boolean);
+  const p=player()||{cls:(student()||{}).cls}; const codes=(S.classCodes||[]).filter(Boolean);
   const f=h(`<form class="card stack lbform"><b>Pick a leaderboard nickname</b><span class="small">Use a nickname, not your real name. Keep it school-appropriate or Ms. Mack will remove it.</span>
     <input name="nick" maxlength="16" placeholder="Nickname (2–16 letters or numbers)" value="${esc(p.nick||'')}">
     ${codes.length?`<select name="cls"><option value="">Choose your class</option>${codes.map(c=>`<option ${p.cls===c?'selected':''}>${esc(c)}</option>`).join('')}</select>`:`<input name="cls" maxlength="10" placeholder="Class code from Ms. Mack" value="${esc(p.cls||'')}">`}
     <div class="row"><button class="btn gold">Save</button><span class="small err"></span></div></form>`);
   f.onsubmit=e=>{ e.preventDefault(); const nick=f.nick.value.trim(), cls=f.cls.value.trim().toUpperCase(); if(!nickOk(nick)) return f.querySelector('.err').textContent='Try another nickname (2–16 letters, numbers, spaces).';
-    if(!cls) return f.querySelector('.err').textContent='Pick your class.'; localStorage.setItem(PKEY2,JSON.stringify({nick,cls})); onDone&&onDone(); };
+    if(!cls) return f.querySelector('.err').textContent='Pick your class.'; LS.setItem(PKEY2,JSON.stringify({nick,cls})); onDone&&onDone(); };
   return f; }
 function leadersPage(app,cid){
   cid=cid==='macro'?'macro':'micro';
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a><span class="row"><a class="btn ${cid==='micro'?'gold':'ghost'} sm" href="#/leaders/micro">Micro</a><a class="btn ${cid==='macro'?'gold':'ghost'} sm" href="#/leaders/macro">Macro</a></span></div>`));
   app.append(h(`<div class="smack-hero" style="margin-top:14px"><div class="smack-title">🏆 Weekly Smackdown Leaderboard</div><p>${cid==='micro'?'Micro':'Macro'} · This week’s best Econ Smackdown scores. It resets every Monday.</p></div>`));
-  if(!S.leaderboardUrl){ app.append(h(`<div class="card" style="margin-top:12px"><b>The class leaderboard isn’t turned on yet.</b><p class="small">Ms. Mack can switch it on in a few minutes (see the README). Until then, your best scores are saved on this device.</p></div>`)); return; }
+  if(!SHEET()){ app.append(h(`<div class="card" style="margin-top:12px"><b>The class leaderboard isn’t turned on yet.</b><p class="small">Ms. Mack can switch it on in a few minutes (see the README). Until then, your best scores are saved on this device.</p></div>`)); return; }
   const p=player(); const me=h(`<div style="margin-top:12px"></div>`); app.append(me);
   const draw=()=>{ const q=player(); me.innerHTML=''; if(!q){ me.append(playerForm(()=>route())); return; } me.append(h(`<div class="row"><span>Playing as <b>${esc(q.nick)}</b> · class <b>${esc(q.cls)}</b></span><button class="btn ghost sm" type="button">Change</button></div>`)); me.querySelector('button').onclick=()=>{ me.innerHTML=''; me.append(playerForm(()=>route())); }; };
   draw();
   const tabs=h(`<div class="row" style="margin-top:12px"><button class="btn gold sm" type="button" data-s="mine">My class</button><button class="btn ghost sm" type="button" data-s="all">All classes</button></div>`); app.append(tabs);
   const tb=h(`<div class="card" style="margin-top:10px"><div class="small">Loading…</div></div>`); app.append(tb);
   const load=async scope=>{ tb.innerHTML='<div class="small">Loading…</div>'; const cls=scope==='mine'&&p?p.cls:'ALL';
-    try{ const r=await fetch(`${S.leaderboardUrl}?action=top&course=${cid}&cls=${encodeURIComponent(cls)}`); const j=await r.json(); if(!j.ok) throw new Error(j.error||'error');
+    try{ const r=await fetch(`${SHEET()}?action=top&course=${cid}&cls=${encodeURIComponent(cls)}`); const j=await r.json(); if(!j.ok) throw new Error(j.error||'error');
       if(!j.rows.length){ tb.innerHTML='<p>No scores yet this week. Be the first! <a href="#/smack/'+cid+'">Play Econ Smackdown</a></p>'; return; }
       tb.innerHTML=`<table class="lb"><tr><th>#</th><th style="text-align:left">Nickname</th><th>Class</th><th>Score</th></tr>${j.rows.map((x,k)=>`<tr class="${p&&x.nick===p.nick&&x.cls===p.cls?'mine':''}"><td>${['🥇','🥈','🥉'][k]||k+1}</td><td style="text-align:left">${esc(x.nick)}</td><td>${esc(x.cls)}</td><td><b>${Number(x.score).toLocaleString()}</b></td></tr>`).join('')}</table><div class="small" style="margin-top:6px">Week ${esc(j.week)}</div>`; }
     catch(e){ tb.innerHTML='<p>Couldn’t reach the leaderboard right now. Try again in a minute.</p>'; } };
@@ -778,7 +827,7 @@ function leadersPage(app,cid){
 /* ================= Vocab & key concepts: graded (spaced) repetition ================= */
 const VKEY='apecon-vocab';
 let VS={}; try{ VS=JSON.parse(LS.getItem(VKEY)||'{}'); }catch(e){}
-const saveVS=()=>LS.setItem(VKEY,JSON.stringify(VS));
+const saveVS=()=>{ LS.setItem(VKEY,JSON.stringify(VS)); syncSoon(); };
 const VLEVELS=[['What does it mean?','Pick the definition'],['Name the term','Pick the term that matches'],['Spot it in real life','Which term does this example show?'],['Recall it','Type the term'],['Master check','Type the term from an example']];
 const VINT=[0,10*60e3,864e5,2*864e5,4*864e5,8*864e5];
 function vTerms(c,unit){ return c.units.filter(u=>!unit||String(u.n)===String(unit)).flatMap(u=>(u.vocab||[]).map(v=>Object.assign({u:u.n,k:`${u.n}|${v.t}`},v))); }
@@ -837,7 +886,7 @@ function vocabRun(app,cid,unit){
       fb.innerHTML=`<b class="t">${firstTry?`${esc(Ln)} ⬆️ Up to ${s.b>=5?'⭐ Mastered':'Level '+(s.b+1)}`:ok?`${esc(Ln)} Right on try 2. It stays close for more practice.`:`${esc(Ln)} It comes back soon.`}</b><b>${esc(v.t)}</b>: ${esc(v.d)}<div class="small" style="margin-top:4px">Example: ${esc(v.x)}</div>`;
       tr.hidden=true; sub.textContent='Next ›'; sub.disabled=false; sub.onclick=()=>{ i++; next(); }; sub.focus(); };
   }
-  function end(){ const mastered=terms.filter(v=>vState(cid,v.k).b>=5).length; gainXP(right*3); checkBadges();
+  function end(){ const mastered=terms.filter(v=>vState(cid,v.k).b>=5).length; gainXP(right*3); checkBadges(); { const tot=new Set(queue.map(v=>v.k)).size; logResult({id:'vocab-'+cid+'-'+unit,title:'Vocab '+(cid==='micro'?'Micro':'Macro')+(unit==='all'?' (all units)':' Unit '+unit),kind:'vocab',course:cid,unit:unit==='all'?'':unit,pct:Math.round(100*right/Math.max(1,tot)),points:right,total:tot,missed:mastered+' of '+terms.length+' mastered',minutes:''}); }
     card.innerHTML=`<div class="end"><div class="vault-h">📚 Session complete</div><div class="big">${right}/${new Set(queue.map(v=>v.k)).size}</div><p>first-try correct · ⬆️ ${ups} leveled up${downs?` · ⬇️ ${downs} dropped a level`:''}</p><p class="small">${mastered} of ${terms.length} terms in this set are mastered. Missed terms come back first next time.</p><div class="row" style="justify-content:center"><button class="btn gold" type="button">▶ Another round</button><a class="btn ghost" href="#/vocab/${cid}">Vocab home</a></div></div>`;
     card.querySelector('button').onclick=()=>route(); if(right===queue.length) party(); }
 }
@@ -912,14 +961,15 @@ function smackPage(app,cid,unitArg){
     function end(why){
       if(over) return; over=true; stop(); document.onkeydown=null;
       const k=key(uv), prev=best[k]; const isBest=!prev||score>prev.score;
-      if(isBest&&score>0){ best[k]={score,right,answered,streak:bestStreak,at:Date.now()}; LS.setItem(SMKEY,JSON.stringify(best)); }
+      if(isBest&&score>0){ best[k]={score,right,answered,streak:bestStreak,at:Date.now()}; LS.setItem(SMKEY,JSON.stringify(best)); syncSoon(); }
+      logResult({id:'smack-'+cid+'-'+uv,title:'Econ Smackdown '+(cid==='micro'?'Micro':'Macro')+(uv==='all'?' (all units)':' Unit '+uv)+': '+score+' pts',kind:'smackdown',course:cid,unit:uv==='all'?'':uv,pct:Math.round(100*right/Math.max(1,answered)),points:right,total:answered,missed:'',minutes:''});
       G.st.smack++; saveG(); award('smack1'); if(score>=3000) award('smack3k'); gainXP(Math.round(score/20));
       const lbP=lbSubmit(cid,score,right,answered);
       const [ic,rank]=smackRank(score);
       card.innerHTML=`<div class="end"><div class="small">${esc(why)}</div><div class="big">${score.toLocaleString()}</div><div class="smack-rank">${ic} ${esc(rank)}</div>
         <p>${right} of ${answered} right · best streak ${bestStreak}${isBest&&score>0?' · <b>🏆 New personal best!</b>':prev?` · Your best: ${prev.score.toLocaleString()}`:''}</p>
-        <div class="row" style="justify-content:center"><button class="btn gold" type="button">🥊 Run it back</button><a class="btn ghost" href="#/smack/${cid}">Pick another arena</a>${S.leaderboardUrl?`<a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a>`:''}</div><div class="small lbnote"></div></div>`;
-      if(S.leaderboardUrl){ const nt=card.querySelector('.lbnote'); if(!player()){ nt.textContent='Pick a nickname to get on the weekly leaderboard next time:'; nt.after(playerForm(()=>{ nt.textContent='Saved! Your next score goes on the leaderboard.'; card.querySelector('.lbform').remove(); })); } else lbP.then(ok=>{ nt.textContent=ok?`Score sent to the ${cid==='micro'?'Micro':'Macro'} leaderboard as ${player().nick}.`:''; }); }
+        <div class="row" style="justify-content:center"><button class="btn gold" type="button">🥊 Run it back</button><a class="btn ghost" href="#/smack/${cid}">Pick another arena</a>${SHEET()?`<a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a>`:''}</div><div class="small lbnote"></div></div>`;
+      if(SHEET()){ const nt=card.querySelector('.lbnote'); if(!player()){ nt.textContent='Pick a nickname to get on the weekly leaderboard next time:'; nt.after(playerForm(()=>{ nt.textContent='Saved! Your next score goes on the leaderboard.'; card.querySelector('.lbform').remove(); })); } else lbP.then(ok=>{ nt.textContent=ok?`Score sent to the ${cid==='micro'?'Micro':'Macro'} leaderboard as ${player().nick}.`:''; }); }
       card.querySelector('button').onclick=()=>route();
       if(missed.length){ const m=h(`<div style="margin-top:16px"><div class="sub-h">Review what you missed</div></div>`);
         missed.forEach(q=>m.append(h(`<div class="fb no" style="margin-top:8px"><b>${q.q}</b><div>Answer: <b>${q.o[0]}</b>${/[.?!]$/.test(q.o[0])?'':'.'} ${q.w}</div></div>`))); card.append(m); }
@@ -1002,6 +1052,7 @@ const numOk=(q,v)=>{ const x=numParse(v); return x!==null&&Math.abs(x-q.a)<=(q.t
 const answerText=q=>q.o?q.o[0]:`${q.pre||''}${fmt(q.a)}${q.unit?' '+q.unit:''}`;
 function qHead(it){ const q=it.q; let s=''; if(q.g) s+=`<div>${graph(q.g)}</div>`; if(q.tb) s+=`<div style="overflow-x:auto">${table(q.tb)}</div>`; return s; }
 function runQuiz(box,a,raw,exam){
+  const T0=Date.now();
   const items=raw.map(q=>({q,t:q.t,opts:q.o?(q.ordered?q.o.slice():shuffle(q.o)):null,sel:null,val:'',flag:false,res:'',pts:0,tries:0,done:false}));
   let i=0, streak=0;
   box.innerHTML='';
@@ -1066,7 +1117,8 @@ function runQuiz(box,a,raw,exam){
 
   function finish(){
     const score=items.reduce((s,it)=>s+it.pts,0), pct=Math.round(100*score/items.length);
-    const newly=a.kind==='bonus'?[]:record(a,pct); onFinishActivity(a,pct,items); const pass=pct>=S.passPercent; recordTopics(a.course,items); saveFlags(a,items);
+    const newly=a.kind==='bonus'?[]:record(a,pct); onFinishActivity(a,pct,items);
+    { const miss=[...new Set(items.filter(it=>it.pts<1&&it.t).map(it=>topicName(it.t)))].join('; '); logResult({id:a.id,title:a.kind==='bonus'?'Bonus practice test':a.title,kind:a.kind,course:a.course,unit:a.unit?a.unit.n:'',pct,points:Math.round(score*10)/10,total:items.length,missed:miss,minutes:Math.round((Date.now()-T0)/6000)/10}); } const pass=pct>=S.passPercent; recordTopics(a.course,items); saveFlags(a,items);
     const e=h(`<div class="end stack"><div class="big">${pct}%</div><div><b>${fmt(score)} of ${items.length} points.</b> ${a.kind==='bonus'?'Bonus practice doesn’t affect unlocking. ':pass?'You passed! 🦄':`You need ${S.passPercent}% to finish this one. Check your report below and try again.`}</div></div>`);
     qbox.append(e);
     if(newly.length) e.append(h(`<div class="unlock-note">🔓 Unlocked: ${newly.map(x=>`<a href="#/do/${x.id}">${esc(x.title)}</a>`).join(', ')}</div>`));
