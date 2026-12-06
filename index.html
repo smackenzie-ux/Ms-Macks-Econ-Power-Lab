@@ -329,7 +329,7 @@ function gate(msg){
 async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); const go=()=>{ $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); }; if(needStudent()) signInPage(go); else go(); }
 
 /* ================= sound, cheers, unicorns ================= */
-const WIN=['You cooked!','Locked in!'], LOSE=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.'];
+const WIN=['You cooked!','Locked in!','No cap, that one slapped!','Ate and left no crumbs!','That answer was bussin’!','Main character energy!'], LOSE=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.','That’s a little delulu.','It’s giving… wrong answer.','Not it. Touch grass and retry.'];
 let lastLine={};
 function line(ok){ const L=ok?WIN:LOSE; let x; do{ x=L[Math.floor(Math.random()*L.length)]; }while(L.length>1&&x===lastLine[ok]); lastLine[ok]=x; return x; }
 const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
