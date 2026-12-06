@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Change the class password · AP Econ Review</title>
+<link rel="icon" href="avatar.svg">
+<script src="lock.js"></script>
+<style>
+:root{--bg:#eef1f6;--surface:#fff;--ink:#14213d;--muted:#56627a;--line:#d3dbe6;--accent:#f2b705;--good:#1d7f55;--bad:#c8364a}
+@media (prefers-color-scheme: dark){:root{--bg:#0e1520;--surface:#162131;--ink:#e7edf6;--muted:#9eabbf;--line:#2c3a50;--good:#4fd39a;--bad:#ff7084;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Segoe UI",system-ui,sans-serif}
+.wrap{max-width:680px;margin:0 auto;padding:24px 18px 60px}
+.card{background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:20px;margin-top:16px}
+h1{margin:0;font-size:28px} h2{margin:0 0 8px;font-size:20px}
+label{display:block;font-weight:700;margin-top:14px}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:2px solid var(--line);background:var(--surface);color:inherit;font:inherit;margin-top:4px}
+.hint{font-size:14px;color:var(--muted);font-weight:400}
+.btn{display:inline-block;border:0;border-radius:999px;padding:11px 20px;background:var(--ink);color:var(--bg);font:inherit;font-weight:700;cursor:pointer;margin-top:16px;text-decoration:none}
+.btn.gold{background:var(--accent);color:#14213d}
+.msg{margin-top:12px;font-weight:700} .msg.err{color:var(--bad)} .msg.ok{color:var(--good)}
+ol li{margin-bottom:6px}
+.head{display:flex;gap:14px;align-items:center} .head img{width:64px;height:64px;border-radius:50%}
+textarea{width:100%;box-sizing:border-box;height:120px;font:12px ui-monospace,Menlo,monospace;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><img src="avatar.svg" alt=""><div><h1>Change the class password</h1><div class="hint">For Ms. Mack. Students can’t use this page without the teacher password.</div></div></div>
+
+  <form class="card" id="f" autocomplete="off">
+    <h2>Step 1: Make a new lock file</h2>
+    <label>Current teacher password <input type="password" id="cur" required></label>
+    <label>New class password for students <span class="hint">(at least 8 characters; a short phrase is easiest to share, like <i>supply-and-demand-27</i>)</span><input type="text" id="sp" required minlength="8"></label>
+    <label>New teacher password <span class="hint">(leave blank to keep your current teacher password)</span><input type="password" id="tp"></label>
+    <label>Label <span class="hint">(just for you, e.g. “Spring 2027”)</span><input type="text" id="lb" placeholder="Spring 2027"></label>
+    <button class="btn gold" type="submit">Make new lock file</button>
+    <div class="msg" id="msg"></div>
+  </form>
+
+  <div class="card" id="out" hidden>
+    <h2>Step 2: Put it on GitHub</h2>
+    <a class="btn gold" id="dl" download="lock.js">⬇ Download lock.js</a>
+    <ol>
+      <li>Open your repository on <b>github.com</b>.</li>
+      <li>Click <b>Add file</b>, then <b>Upload files</b>.</li>
+      <li>Drag in the <b>lock.js</b> you just downloaded (it replaces the old one). Make sure the file is named exactly <b>lock.js</b>, not “lock (1).js”.</li>
+      <li>Click <b>Commit changes</b>. Within a couple of minutes the new password works and the old one stops working. Students who were remembered on their device will be asked for the new password.</li>
+    </ol>
+    <details><summary class="hint">Prefer to paste instead of upload?</summary><p class="hint">Open lock.js on GitHub, click the pencil (Edit), select everything, paste this, and commit.</p><textarea id="txt" readonly></textarea></details>
+  </div>
+</div>
+<script>
+const enc=new TextEncoder();
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64e=u=>{let s='';u=new Uint8Array(u);for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s);};
+async function kek(pw,salt,iter,use){const base=await crypto.subtle.importKey('raw',enc.encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,[use]);}
+async function wrap(pw,salt,iter,raw){const k=await kek(pw,salt,iter,'encrypt');const iv=crypto.getRandomValues(new Uint8Array(12));return{iv:b64e(iv),ct:b64e(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,raw))};}
+const msg=(t,ok)=>{const m=document.getElementById('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');};
+if(!window.LOCK) msg('lock.js was not found. Open this page from your site (…/admin.html) or from the folder that has lock.js.');
+document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault(); const L=window.LOCK; if(!L) return;
+  const cur=document.getElementById('cur').value, sp=document.getElementById('sp').value.trim(), tp=document.getElementById('tp').value||cur, lb=document.getElementById('lb').value.trim()||new Date().toLocaleDateString();
+  if(sp.length<8) return msg('Please use at least 8 characters for the class password.');
+  if(sp===tp) return msg('Make the student password different from the teacher password.');
+  msg('Working…',true);
+  let raw;
+  try{ const k=await kek(cur,b64d(L.salt),L.iter,'decrypt'); raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(L.teacher.iv)},k,b64d(L.teacher.ct))); }
+  catch(err){ return msg('That isn’t the current teacher password. (If you uploaded a new lock.js recently, wait a minute and refresh this page.)'); }
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iter=L.iter;
+  const lock={v:b64e(crypto.getRandomValues(new Uint8Array(9))),label:lb,salt:b64e(salt),iter,student:await wrap(sp,salt,iter,raw),teacher:await wrap(tp,salt,iter,raw)};
+  const text='/* Class password lock ('+lb.replace(/\*\//g,'')+'). Make a new one with admin.html. */\nwindow.LOCK='+JSON.stringify(lock,null,1)+';\n';
+  document.getElementById('dl').href=URL.createObjectURL(new Blob([text],{type:'text/javascript'}));
+  document.getElementById('txt').value=text; document.getElementById('out').hidden=false;
+  msg('Done! New class password: “'+sp+'”. Write it down, then do Step 2.',true);
+  document.getElementById('out').scrollIntoView({behavior:'smooth'});
+};
+</script>
+</body>
+</html>
