@@ -16,7 +16,7 @@
  *  Scores      Smackdown leaderboard entries
  * To remove a student or a bad nickname, delete their row(s).
  */
-const CLASS_CODES = ['ECON-A','ECON-B','ECON-C','ECON-D'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
+const CLASS_CODES = ['BLOCK 2','BLOCK 4','BLOCK 5','BLOCK 7'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
 const MAX_SCORE = 20000;
 const BAD = /(fuck|shit|bitch|cunt|porn|nigg|faggot|slut|whore|penis|vagina|nazi|hitler|asshole|dumbass)/i;
 
@@ -30,7 +30,7 @@ const week_ = () => Utilities.formatDate(new Date(), Session.getScriptTimeZone()
 const json_ = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 const cls_ = c => String(c || '').trim().toUpperCase();
 const name_ = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-function okClass_(c) { return /^[A-Z0-9\-]{1,10}$/.test(c) && (!CLASS_CODES.length || CLASS_CODES.indexOf(c) >= 0); }
+function okClass_(c) { return /^[A-Z0-9 \-]{1,10}$/.test(c) && (!CLASS_CODES.length || CLASS_CODES.indexOf(c) >= 0); }
 function okName_(n) { return /^\p{L}[\p{L} .'\-]{1,39}$/u.test(n); }
 function key_(c, n) { return c + '|' + n.toLowerCase(); }
 
