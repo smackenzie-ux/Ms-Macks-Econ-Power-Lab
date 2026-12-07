@@ -16,7 +16,7 @@
  *  Scores      Smackdown leaderboard entries
  * To remove a student or a bad nickname, delete their row(s).
  */
-const CLASS_CODES = ['BLOCK 2','BLOCK 4','BLOCK 5','BLOCK 7'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
+const CLASS_CODES = ['BLOCK 2','BLOCK 4','BLOCK 5','BLOCK 7','CLASS 1'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
 const MAX_SCORE = 20000;
 const BAD = /(fuck|shit|bitch|cunt|porn|nigg|faggot|slut|whore|penis|vagina|nazi|hitler|asshole|dumbass)/i;
 

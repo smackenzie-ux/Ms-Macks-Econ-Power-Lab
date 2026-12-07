@@ -278,7 +278,8 @@ table.rep tr.work td{background:var(--bad-soft)} table.rep tr.review td{backgrou
 <script>
 'use strict';
 const memStore=()=>{ const m={}; return {getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v);},removeItem:k=>{delete m[k];}}; };
-const safeStore=n=>{ try{ const st=window[n]; st.setItem('__t','1'); st.removeItem('__t'); return st; }catch(e){ return memStore(); } };
+const PFX=(window.SETTINGS&&SETTINGS.site==='macro')?'macro:':'';
+const safeStore=n=>{ let st; try{ st=window[n]; st.setItem('__t','1'); st.removeItem('__t'); }catch(e){ return memStore(); } if(!PFX) return st; return {getItem:k=>st.getItem(PFX+k),setItem:(k,v)=>st.setItem(PFX+k,v),removeItem:k=>st.removeItem(PFX+k)}; };
 const LS=safeStore('localStorage'), SS=safeStore('sessionStorage');
 const $=(s,r=document)=>r.querySelector(s);
 const h=html=>{const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild;};
@@ -330,7 +331,7 @@ function gate(msg){
 async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); const go=()=>{ $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); }; if(needStudent()) signInPage(go); else go(); }
 
 /* ================= sound, cheers, unicorns ================= */
-const WIN=['You cooked!','Locked in!','No cap, that one slapped!','Ate and left no crumbs!','That answer was bussin’!','Main character energy!'], LOSE=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.','That’s a little delulu.','It’s giving… wrong answer.','Not it. Touch grass and retry.'];
+const WIN=['You cooked!','Locked in!','No cap, that one slapped!','Ate and left no crumbs!','That answer was bussin’!','Main character energy!'], LOSE=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.','That’s a little delulu.','It’s giving… wrong answer.','Not it. Touch grass and retry.','0 points.','Foolishness.','What?','I have so many questions.','How dare you?'];
 let lastLine={};
 function line(ok){ const L=ok?WIN:LOSE; let x; do{ x=L[Math.floor(Math.random()*L.length)]; }while(L.length>1&&x===lastLine[ok]); lastLine[ok]=x; return x; }
 const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
@@ -382,8 +383,9 @@ const saveProg=()=>{ LS.setItem(PKEY,JSON.stringify(PROG)); syncSoon(); };
 const done=id=>!!(PROG[id]&&PROG[id].done);
 const unitTopics=u=>ACTS.filter(a=>a.kind==='topic'&&a.unit===u);
 function lockReason(a){
-  if(TEACHER) return null;
+  if(TEACHER||S.allOpen) return null;
   if(a.kind==='topic'){ if(S.topicsInOrder&&a.idx>0){ const prev=unitTopics(a.unit)[a.idx-1]; if(!done(prev.id)) return `Finish ${prev.title} first`; } return null; }
+  if((S.openAfterOne||[]).includes(a.kind)&&a.unit){ return unitTopics(a.unit).some(t=>done(t.id))?null:`Finish any one topic practice in Unit ${a.unit.n} to unlock`; }
   if(a.kind==='review'){ const left=unitTopics(a.unit).filter(t=>!done(t.id)); return left.length?`Finish all ${unitTopics(a.unit).length} topic practices to unlock (${left.length} to go)`:null; }
   if(a.kind==='test'){ return done(`${a.course}-${a.unit.n}-review`)?null:`Pass the Unit ${a.unit.n} Review to unlock`; }
   if(a.kind==='boss'||a.kind==='escape'){ return done(`${a.course}-${a.unit.n}-test`)?null:`Pass the Unit ${a.unit.n} Test to unlock`; }
@@ -416,10 +418,14 @@ function route(){
   if(parts[0]==='bonus'&&parts[1]) return bonusPage(app,parts[1],(parts[2]||'').split(',').filter(Boolean));
   home(app);
 }
+const SITE=()=>DATA.courses.length===1?DATA.courses[0].id:'micro';
+const onSite=c=>DATA.courses.some(x=>x.id===c);
+const MYUNI=()=>UNICORNS.filter(([c])=>onSite(c));
+const MYBADGES=()=>BADGES.filter(b=>!(['micro','macro'].includes(b[0])&&!onSite(b[0])));
 function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
 function home(app){
   { const st=student(); if(st&&SHEET()&&!TEACHER){ const b=h(`<div class="row small" style="justify-content:flex-end;gap:8px;margin-bottom:8px">✅ Signed in as <b>${esc(st.name)}</b> · ${esc(st.cls)} · scores go to Ms. Mack’s gradebook <button class="btn ghost sm" type="button">Switch student</button></div>`); b.querySelector('button').onclick=switchStudent; app.append(b); } }
-  app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test and bonus labs. You need ${S.passPercent}% to finish a practice.</div></div>`));
+  app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${S.allOpen?`Everything is open: pick any topic practice, review, test, Power Lab, boss battle or escape room. You need ${S.passPercent}% to finish a practice.`:(S.openAfterOne||[]).length?`Start with a topic practice. Finish any one practice in a unit (${S.passPercent}% or better) to open that unit’s Test, Escape Room and Power Lab. Finish every topic to unlock the Unit Review.`:`Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test and bonus labs. You need ${S.passPercent}% to finish a practice.`}</div></div>`));
   const g=h(`<div class="grid2" style="margin-top:16px"></div>`);
   for(const c of DATA.courses){ const st=courseStats(c.id);
     g.append(h(`<a class="course ${c.id}" href="#/course/${c.id}"><div class="small">${c.units.length} units · ${ACTS.filter(a=>a.course===c.id&&a.kind==='topic').length} topics</div><h2>${c.emoji} ${c.name}</h2><p>${c.blurb}</p><div class="bar"><i style="width:${st.pct}%"></i></div><div class="small" style="margin-top:6px">${st.d} of ${st.n} finished</div></a>`)); }
@@ -427,12 +433,12 @@ function home(app){
   { const ds=dailyStreak(), playedToday=!!G.daily.ans[dayKey()]; const L=levelOf(G.xp);
     app.append(h(`<div class="fun-grid">
       <a class="fun drop" href="#/daily"><span class="ic">📅</span><b>Daily Econ Drop</b><span>${playedToday?'Done for today ✓':'Today’s question is waiting'} · 🔥 ${ds}-day streak</span></a>
-      <a class="fun smk" href="#/smack/micro${weekSmack('micro')?'/week':''}"><span class="ic">🥊</span><b>Econ Smackdown</b><span>${weekSmack('micro')?`This week: Micro ${esc(weekSmack('micro').label)}`:'90-second quick-fire battles'}</span></a>
-      <a class="fun spd" href="#/speed/micro"><span class="ic">📈</span><b>Graph Speedrun</b><span>Label and shift graphs against the clock</span></a>
-      <a class="fun lb" href="#/leaders/micro"><span class="ic">🏆</span><b>Class Leaderboard</b><span>This week’s top Smackdown scores</span></a>
-      <a class="fun voc" href="#/vocab/micro"><span class="ic">📚</span><b>Vocab & Key Concepts</b><span>Levels up as you learn, remembers what you miss</span></a>
-      <a class="fun me" href="#/me"><span class="ic">⭐</span><b>Level ${L.n}: ${esc(L.name)}</b><span>${Object.keys(G.badges).length} of ${BADGES.length} badges</span></a>
-      <a class="fun st" href="#/stable"><span class="ic">🦄</span><b>Unicorn Stable</b><span>${stableOwned().length} of 12 unicorns adopted</span></a>
+      <a class="fun smk" href="#/smack/${SITE()}${weekSmack(SITE())?'/week':''}"><span class="ic">🥊</span><b>Econ Smackdown</b><span>${weekSmack(SITE())?`This week: ${SITE()==='micro'?'Micro':'Macro'} ${esc(weekSmack(SITE()).label)}`:'90-second quick-fire battles'}</span></a>
+      <a class="fun spd" href="#/speed/${SITE()}"><span class="ic">📈</span><b>Graph Speedrun</b><span>Label and shift graphs against the clock</span></a>
+      <a class="fun lb" href="#/leaders/${SITE()}"><span class="ic">🏆</span><b>Class Leaderboard</b><span>This week’s top Smackdown scores</span></a>
+      <a class="fun voc" href="#/vocab/${SITE()}"><span class="ic">📚</span><b>Vocab & Key Concepts</b><span>Levels up as you learn, remembers what you miss</span></a>
+      <a class="fun me" href="#/me"><span class="ic">⭐</span><b>Level ${L.n}: ${esc(L.name)}</b><span>${MYBADGES().filter(b=>G.badges[b[0]]).length} of ${MYBADGES().length} badges</span></a>
+      <a class="fun st" href="#/stable"><span class="ic">🦄</span><b>Unicorn Stable</b><span>${stableOwned().length} of ${MYUNI().length} unicorns adopted</span></a>
     </div>`)); }
   app.append(h(`<p class="small" style="margin-top:22px">Your progress is saved in this browser on this device. If you switch devices or clear your browser, it starts over. <button class="btn ghost sm" id="reset" type="button">Reset my progress</button></p>`));
   $('#reset').onclick=()=>{ if(confirm('Erase all your progress on this device?')){ PROG={}; saveProg(); LS.removeItem(GKEY); LS.removeItem(SMKEY); location.reload(); } };
@@ -614,7 +620,7 @@ const WARDROBE={
 };
 const itemOpen=req=>TEACHER||(typeof req==='number'?levelOf(G.xp).n>=req:!!G.badges[req]);
 const reqText=req=>typeof req==='number'?`Reach level ${req}`:`Earn the ${BY_BADGE[req]?BY_BADGE[req][2]:''} badge`;
-const stableOwned=()=>UNICORNS.filter(([c,n])=>TEACHER||done(`${c}-${n}-test`));
+const stableOwned=()=>MYUNI().filter(([c,n])=>TEACHER||done(`${c}-${n}-test`));
 const ACCI=v=>v==='📈'?`<img class="gico" alt="" src='data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2040%2040%27%3E%3Crect%20x%3D%271%27%20y%3D%271%27%20width%3D%2738%27%20height%3D%2738%27%20rx%3D%276%27%20fill%3D%27%23fff%27%20stroke%3D%27%2314213d%27%20stroke-width%3D%271.5%27%2F%3E%3Cpath%20d%3D%27M7%205%20V33%20H35%27%20fill%3D%27none%27%20stroke%3D%27%2314213d%27%20stroke-width%3D%272%27%2F%3E%3Cpath%20d%3D%27M9%209%20L33%2030%27%20stroke%3D%27%232f6fd6%27%20stroke-width%3D%273%27%20stroke-linecap%3D%27round%27%2F%3E%3Cpath%20d%3D%27M9%2030%20L33%209%27%20stroke%3D%27%23e0457b%27%20stroke-width%3D%273%27%20stroke-linecap%3D%27round%27%2F%3E%3C%2Fsvg%3E'>`:v;
 function uniHTML(u,d,big){ d=d||{}; return `<div class="uni ${d.bg||'pasture'} ${big?'big':''}"><span class="body" style="filter:hue-rotate(${u[3]}deg)">🦄</span>${d.hat?`<span class="hat">${d.hat}</span>`:''}${d.eyes?`<span class="eyes">${d.eyes}</span>`:''}${d.acc?`<span class="acc">${ACCI(d.acc)}</span>`:''}</div>`; }
 function mePage(app){
@@ -623,9 +629,9 @@ function mePage(app){
   app.append(h(`<div class="card me-card" style="margin-top:14px"><div class="me-lv">Lv ${L.n}</div><div style="flex:1"><h2>${esc(L.name)}</h2><div class="xpbar big"><i style="width:${pct}%"></i></div><div class="small">${G.xp.toLocaleString()} XP${L.to?` · ${(L.to-G.xp).toLocaleString()} XP to <b>${esc(L.next)}</b>`:' · You reached the top!'}</div>
     <div class="small" style="margin-top:6px">Best streak: ${G.st.best} · Questions right: ${G.st.correct.toLocaleString()} · Bosses beaten: ${G.st.bossWins.length} · Rooms escaped: ${G.st.escapes.length}</div></div></div>`));
   app.append(h(`<div class="card" style="margin-top:12px"><b>Levels</b><div class="levels">${LEVELS.map((l,k)=>`<span class="${k<L.n?'on':''}">${k+1}. ${esc(l[1])} <span class="small">${l[0].toLocaleString()} XP</span></span>`).join('')}</div><div class="small" style="margin-top:8px">Earn XP for right answers (10, or 5 on a second try), passing practices, Smackdowns, Daily Drops, boss wins, escape rooms and speedruns.</div></div>`));
-  const got=BADGES.filter(b=>G.badges[b[0]]).length;
-  const bg=h(`<div style="margin-top:14px"><h3>Badges (${got} of ${BADGES.length})</h3><div class="badges"></div></div>`);
-  BADGES.forEach(b=>bg.lastChild.append(h(`<div class="bdg ${G.badges[b[0]]?'on':''}"><span class="e">${G.badges[b[0]]?b[1]:'🔒'}</span><b>${esc(b[2])}</b><span class="small">${esc(b[3])}</span></div>`)));
+  const got=MYBADGES().filter(b=>G.badges[b[0]]).length;
+  const bg=h(`<div style="margin-top:14px"><h3>Badges (${got} of ${MYBADGES().length})</h3><div class="badges"></div></div>`);
+  MYBADGES().forEach(b=>bg.lastChild.append(h(`<div class="bdg ${G.badges[b[0]]?'on':''}"><span class="e">${G.badges[b[0]]?b[1]:'🔒'}</span><b>${esc(b[2])}</b><span class="small">${esc(b[3])}</span></div>`)));
   app.append(bg);
 }
 function stablePage(app){
@@ -634,7 +640,7 @@ function stablePage(app){
   app.append(h(`<div class="stable-hero"><h2>🦄 The Unicorn Stable</h2><p>Pass a Unit Test to adopt that unit’s unicorn. Level up and earn badges to unlock outfits.</p></div>`));
   const grid=h(`<div class="stable"></div>`); app.append(grid);
   const panel=h(`<div class="card dress" hidden></div>`); app.append(panel);
-  UNICORNS.forEach(u=>{ const [c,n,name]=u, key=`${c}${n}`, own=owned.includes(u);
+  MYUNI().forEach(u=>{ const [c,n,name]=u, key=`${c}${n}`, own=owned.includes(u);
     const card=h(`<button type="button" class="stall ${own?'':'locked'}" ${own?'':'disabled'}>${own?uniHTML(u,G.dress[key]):'<div class="uni pasture"><span class="body ghost">🦄</span></div>'}<b>${own?esc(name):'???'}</b><span class="small">${c==='micro'?'Micro':'Macro'} Unit ${n}${own?'':' · pass the test to adopt'}</span></button>`);
     if(own) card.onclick=()=>dress(u); grid.append(card); });
   function dress(u){ const key=`${u[0]}${u[1]}`; const d=G.dress[key]=G.dress[key]||{};
@@ -642,7 +648,7 @@ function stablePage(app){
     const redraw=()=>{ pv.innerHTML=uniHTML(u,d,true)+`<h3>${esc(u[2])}</h3>`; };
     [['hat','Hats'],['eyes','Eyewear'],['acc','Accessories'],['bg','Backgrounds']].forEach(([slot,label])=>{ const row=h(`<div><div class="sub-h">${label}</div><div class="wr"></div></div>`);
       WARDROBE[slot].forEach(([v,nm,req])=>{ const open=itemOpen(req); const b=h(`<button type="button" class="wi ${((d[slot]||(slot==='bg'?'pasture':''))===v)?'on':''}" ${open?'':'disabled'} title="${esc(open?nm:reqText(req))}">${slot==='bg'?`<span class="sw ${v}"></span>`:(ACCI(v)||'∅')}<span class="small">${open?esc(nm):'🔒 '+esc(reqText(req))}</span></button>`);
-        b.onclick=()=>{ d[slot]=v; G.st.dressed++; saveG(); award('fashion'); row.querySelectorAll('.wi').forEach(x=>x.classList.remove('on')); b.classList.add('on'); redraw(); grid.querySelectorAll('.stall')[UNICORNS.indexOf(u)].querySelector('.uni').outerHTML=uniHTML(u,d); SFX.play('tick'); };
+        b.onclick=()=>{ d[slot]=v; G.st.dressed++; saveG(); award('fashion'); row.querySelectorAll('.wi').forEach(x=>x.classList.remove('on')); b.classList.add('on'); redraw(); grid.querySelectorAll('.stall')[MYUNI().indexOf(u)].querySelector('.uni').outerHTML=uniHTML(u,d); SFX.play('tick'); };
         row.lastChild.append(b); }); cl.append(row); });
     redraw(); panel.scrollIntoView({behavior:'smooth',block:'nearest'}); }
 }
@@ -652,7 +658,7 @@ const dayKey=(off=0)=>{ const d=new Date(Date.now()+off*864e5); return `${d.getF
 function dailyQ(){ const d=new Date(); const idx=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
   const mi=DATA.courses.find(x=>x.id==='micro'); const day=s=>Math.floor(Date.parse(s+'T00:00:00Z')/864e5);
   if(mi&&mi.dailyStart&&idx>=day(mi.dailyStart)&&idx<=day(mi.dailyEnd)) return {c:mi,q:mi.daily[(idx-day(mi.dailyStart))%mi.daily.length]};
-  const c=DATA.courses[idx%2]; const q=c.daily[Math.floor(idx/2)%c.daily.length]; return {c,q}; }
+  const nc=DATA.courses.length, c=DATA.courses[idx%nc]; const q=c.daily[Math.floor(idx/nc)%c.daily.length]; return {c,q}; }
 function dailyStreak(){ const g=G.daily; if(g.last!==dayKey()&&g.last!==dayKey(-1)) return 0; return g.streak; }
 function dailyPage(app){
   const {c,q}=dailyQ(); const today=dayKey(); const doneToday=G.daily.ans[today];
@@ -808,8 +814,8 @@ function playerForm(onDone){
     if(!cls) return f.querySelector('.err').textContent='Pick your class.'; LS.setItem(PKEY2,JSON.stringify({nick,cls})); onDone&&onDone(); };
   return f; }
 function leadersPage(app,cid){
-  cid=cid==='macro'?'macro':'micro';
-  app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a><span class="row"><a class="btn ${cid==='micro'?'gold':'ghost'} sm" href="#/leaders/micro">Micro</a><a class="btn ${cid==='macro'?'gold':'ghost'} sm" href="#/leaders/macro">Macro</a></span></div>`));
+  cid=onSite(cid)?cid:SITE();
+  app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a>${DATA.courses.length>1?`<span class="row"><a class="btn ${cid==='micro'?'gold':'ghost'} sm" href="#/leaders/micro">Micro</a><a class="btn ${cid==='macro'?'gold':'ghost'} sm" href="#/leaders/macro">Macro</a></span>`:''}</div>`));
   app.append(h(`<div class="smack-hero" style="margin-top:14px"><div class="smack-title">🏆 Weekly Smackdown Leaderboard</div><p>${cid==='micro'?'Micro':'Macro'} · This week’s best Econ Smackdown scores${weekSmack(cid)?` from <a href="#/smack/${cid}/week" style="color:inherit"><b>${esc(weekSmack(cid).label)}</b></a>`:''}. It resets every Monday.</p></div>`));
   if(!SHEET()){ app.append(h(`<div class="card" style="margin-top:12px"><b>The class leaderboard isn’t turned on yet.</b><p class="small">Ms. Mack can switch it on in a few minutes (see the README). Until then, your best scores are saved on this device.</p></div>`)); return; }
   const p=player(); const me=h(`<div style="margin-top:12px"></div>`); app.append(me);
