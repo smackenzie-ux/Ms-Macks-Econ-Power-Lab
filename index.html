@@ -31,7 +31,8 @@ window.SETTINGS = {
   testSecondTry: false,
   bonusQuestions: 15,
   sheetUrl: 'https://script.google.com/macros/s/AKfycbyi1tvs1PKdJhu14VhQCBG7hbs9wgLEe98vNhUeO14XuBiUYbgRY491TgLmVlTZVWcwkA/exec',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
-  classCodes: ['Block 2','Block 4','Block 5','Block 7']        // e.g. ['P1','P2','P5'] so students pick their class from a list
+  classCodes: ['Block 2','Block 4','Block 5','Block 7'],
+  weeklySmack: { micro: { units: [3, 4], from: '2026-12-07', to: '2026-12-13' } }   // this week's Smackdown: only these units count for the leaderboard        // e.g. ['P1','P2','P5'] so students pick their class from a list
 };
 </script>
 <script src="lock.js"></script>
@@ -426,7 +427,7 @@ function home(app){
   { const ds=dailyStreak(), playedToday=!!G.daily.ans[dayKey()]; const L=levelOf(G.xp);
     app.append(h(`<div class="fun-grid">
       <a class="fun drop" href="#/daily"><span class="ic">📅</span><b>Daily Econ Drop</b><span>${playedToday?'Done for today ✓':'Today’s question is waiting'} · 🔥 ${ds}-day streak</span></a>
-      <a class="fun smk" href="#/smack/micro"><span class="ic">🥊</span><b>Econ Smackdown</b><span>90-second quick-fire battles</span></a>
+      <a class="fun smk" href="#/smack/micro${weekSmack('micro')?'/week':''}"><span class="ic">🥊</span><b>Econ Smackdown</b><span>${weekSmack('micro')?`This week: Micro ${esc(weekSmack('micro').label)}`:'90-second quick-fire battles'}</span></a>
       <a class="fun spd" href="#/speed/micro"><span class="ic">📈</span><b>Graph Speedrun</b><span>Label and shift graphs against the clock</span></a>
       <a class="fun lb" href="#/leaders/micro"><span class="ic">🏆</span><b>Class Leaderboard</b><span>This week’s top Smackdown scores</span></a>
       <a class="fun voc" href="#/vocab/micro"><span class="ic">📚</span><b>Vocab & Key Concepts</b><span>Levels up as you learn, remembers what you miss</span></a>
@@ -443,7 +444,7 @@ function coursePage(app,cid){
   const st=courseStats(cid);
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← All courses</a><span class="row"><span class="small">${st.d} of ${st.n} finished</span><a class="btn gold sm" href="#/report/${cid}">📊 My report and flagged questions</a></span></div>`));
   { const b=Object.entries(smackBest()).filter(([k])=>k.startsWith(cid+'-')).reduce((m,[,v])=>Math.max(m,v.score),0);
-    app.append(h(`<a class="smack-banner" href="#/smack/${cid}"><span class="ic">🥊</span><span><b>Econ Smackdown</b><span class="small">90 seconds, 3 hearts, combos and speed bonuses. ${b?`Your best: ${b.toLocaleString()}`:'Set your first high score!'}</span></span><span class="go">Play ›</span></a>`));
+    app.append(h(`<a class="smack-banner" href="#/smack/${cid}"><span class="ic">🥊</span><span><b>Econ Smackdown</b><span class="small">${weekSmack(cid)?`This week: ${esc(weekSmack(cid).label)}! `:''}90 seconds, 3 hearts, combos and speed bonuses. ${b?`Your best: ${b.toLocaleString()}`:'Set your first high score!'}</span></span><span class="go">Play ›</span></a>`));
     app.append(h(`<div class="row" style="margin-top:10px"><a class="btn ghost" href="#/vocab/${cid}">📚 Vocab & key concepts</a><a class="btn ghost" href="#/speed/${cid}">📈 Graph Speedrun</a><a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a><a class="btn ghost" href="#/daily">📅 Daily Drop</a></div>`)); }
   const w=h(`<div class="stack ${cid}" style="margin-top:14px"><h2 style="font-size:32px">${c.emoji} ${c.name}</h2></div>`); app.append(w);
   const open=SS.getItem('apecon-open-'+cid);
@@ -809,7 +810,7 @@ function playerForm(onDone){
 function leadersPage(app,cid){
   cid=cid==='macro'?'macro':'micro';
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a><span class="row"><a class="btn ${cid==='micro'?'gold':'ghost'} sm" href="#/leaders/micro">Micro</a><a class="btn ${cid==='macro'?'gold':'ghost'} sm" href="#/leaders/macro">Macro</a></span></div>`));
-  app.append(h(`<div class="smack-hero" style="margin-top:14px"><div class="smack-title">🏆 Weekly Smackdown Leaderboard</div><p>${cid==='micro'?'Micro':'Macro'} · This week’s best Econ Smackdown scores. It resets every Monday.</p></div>`));
+  app.append(h(`<div class="smack-hero" style="margin-top:14px"><div class="smack-title">🏆 Weekly Smackdown Leaderboard</div><p>${cid==='micro'?'Micro':'Macro'} · This week’s best Econ Smackdown scores${weekSmack(cid)?` from <a href="#/smack/${cid}/week" style="color:inherit"><b>${esc(weekSmack(cid).label)}</b></a>`:''}. It resets every Monday.</p></div>`));
   if(!SHEET()){ app.append(h(`<div class="card" style="margin-top:12px"><b>The class leaderboard isn’t turned on yet.</b><p class="small">Ms. Mack can switch it on in a few minutes (see the README). Until then, your best scores are saved on this device.</p></div>`)); return; }
   const p=player(); const me=h(`<div style="margin-top:12px"></div>`); app.append(me);
   const draw=()=>{ const q=player(); me.innerHTML=''; if(!q){ me.append(playerForm(()=>route())); return; } me.append(h(`<div class="row"><span>Playing as <b>${esc(q.nick)}</b> · class <b>${esc(q.cls)}</b></span><button class="btn ghost sm" type="button">Change</button></div>`)); me.querySelector('button').onclick=()=>{ me.innerHTML=''; me.append(playerForm(()=>route())); }; };
@@ -897,13 +898,15 @@ const SMKEY='apecon-smack';
 const SMACK={ lives:3, seconds:90, base:100, speedBonus:50 };
 const smackBest=()=>{ try{ return JSON.parse(LS.getItem(SMKEY)||'{}'); }catch(e){ return {}; } };
 const smackRank=s=>s>=3000?['👑🦄','Econ Smackdown Champion']:s>=2000?['🔥','You cooked!']:s>=1200?['🔒','Locked in']:s>=500?['💪','Warming up']:['😬','So mid. Run it back!'];
+function weekSmack(cid){ const w=(S.weeklySmack||{})[cid]; if(!w||!w.units||!w.units.length) return null; const d=dayKey(); if((w.from&&d<w.from)||(w.to&&d>w.to)) return null; return Object.assign({label:'Unit'+(w.units.length>1?'s ':' ')+w.units.join(' & ')},w); }
 function smackPage(app,cid,unitArg){
   const c=DATA.courses.find(x=>x.id===cid); if(!c) return home(app);
   const best=smackBest(); const key=u=>`${cid}-${u}`;
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/course/${cid}">← ${cid==='micro'?'Micro':'Macro'} units</a><a class="btn ghost sm" href="#/smack/${cid==='micro'?'macro':'micro'}">Switch to ${cid==='micro'?'Macro':'Micro'} Smackdown</a></div>`));
   const box=h(`<div class="smack ${cid}" style="margin-top:14px"></div>`); app.append(box);
   if(!unitArg) return setup();
-  const units=unitArg==='all'?c.units:c.units.filter(u=>String(u.n)===unitArg); if(!units.length) return setup();
+  const WK=weekSmack(cid);
+  const units=unitArg==='all'?c.units:unitArg==='week'&&WK?c.units.filter(u=>WK.units.includes(u.n)):c.units.filter(u=>String(u.n)===unitArg); if(!units.length) return setup();
   play(units,unitArg);
 
   function setup(){
@@ -917,6 +920,7 @@ function smackPage(app,cid,unitArg){
       <li>⏸️ The clock stops while you read the explanation. Press Next (or Enter) when you’re ready.</li></ul></div>
       <div class="sub-h" style="margin-top:16px">Pick your arena</div><div class="smack-units"></div>`;
     const g=box.querySelector('.smack-units');
+    const WKs=weekSmack(cid); if(WKs){ const b=best[key('week')]; g.append(h(`<a class="smack-pick" href="#/smack/${cid}/week" style="border-color:#f2b705;background:#fff8e1"><b>🏆 This week’s Smackdown</b><span class="small">${esc(WKs.label)} only. These scores go on the class leaderboard.</span><span class="badge">${b?`🏆 Best ${b.score}`:'New'}</span></a>`)); }
     const opts=[['all','🌪️ All units','Everything in the course']].concat(c.units.map(u=>[String(u.n),`Unit ${u.n}`,u.t]));
     opts.forEach(([v,t,d])=>{ const b=best[key(v)]; g.append(h(`<a class="smack-pick" href="#/smack/${cid}/${v}"><b>${esc(t)}</b><span class="small">${esc(d)}</span><span class="badge">${b?`🏆 Best ${b.score}`:'New'}</span></a>`)); });
     if(anyBest.length) box.append(h(`<p class="small" style="margin-top:10px">Your best scores are saved on this device.</p>`));
@@ -963,14 +967,14 @@ function smackPage(app,cid,unitArg){
       if(over) return; over=true; stop(); document.onkeydown=null;
       const k=key(uv), prev=best[k]; const isBest=!prev||score>prev.score;
       if(isBest&&score>0){ best[k]={score,right,answered,streak:bestStreak,at:Date.now()}; LS.setItem(SMKEY,JSON.stringify(best)); syncSoon(); }
-      logResult({id:'smack-'+cid+'-'+uv,title:'Econ Smackdown '+(cid==='micro'?'Micro':'Macro')+(uv==='all'?' (all units)':' Unit '+uv)+': '+score+' pts',kind:'smackdown',course:cid,unit:uv==='all'?'':uv,pct:Math.round(100*right/Math.max(1,answered)),points:right,total:answered,missed:'',minutes:''});
+      logResult({id:'smack-'+cid+'-'+uv,title:'Econ Smackdown '+(cid==='micro'?'Micro':'Macro')+(uv==='all'?' (all units)':uv==='week'&&WK?' this week ('+WK.label+')':' Unit '+uv)+': '+score+' pts',kind:'smackdown',course:cid,unit:uv==='all'?'':uv,pct:Math.round(100*right/Math.max(1,answered)),points:right,total:answered,missed:'',minutes:''});
       G.st.smack++; saveG(); award('smack1'); if(score>=3000) award('smack3k'); gainXP(Math.round(score/20));
-      const lbP=lbSubmit(cid,score,right,answered);
+      const lbP=(WK&&uv!=='week')?Promise.resolve(false):lbSubmit(cid,score,right,answered);
       const [ic,rank]=smackRank(score);
       card.innerHTML=`<div class="end"><div class="small">${esc(why)}</div><div class="big">${score.toLocaleString()}</div><div class="smack-rank">${ic} ${esc(rank)}</div>
         <p>${right} of ${answered} right · best streak ${bestStreak}${isBest&&score>0?' · <b>🏆 New personal best!</b>':prev?` · Your best: ${prev.score.toLocaleString()}`:''}</p>
         <div class="row" style="justify-content:center"><button class="btn gold" type="button">🥊 Run it back</button><a class="btn ghost" href="#/smack/${cid}">Pick another arena</a>${SHEET()?`<a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a>`:''}</div><div class="small lbnote"></div></div>`;
-      if(SHEET()){ const nt=card.querySelector('.lbnote'); if(!player()){ nt.textContent='Pick a nickname to get on the weekly leaderboard next time:'; nt.after(playerForm(()=>{ nt.textContent='Saved! Your next score goes on the leaderboard.'; card.querySelector('.lbform').remove(); })); } else lbP.then(ok=>{ nt.textContent=ok?`Score sent to the ${cid==='micro'?'Micro':'Macro'} leaderboard as ${player().nick}.`:''; }); }
+      if(SHEET()){ const nt=card.querySelector('.lbnote'); if(!player()){ nt.textContent='Pick a nickname to get on the weekly leaderboard next time:'; nt.after(playerForm(()=>{ nt.textContent='Saved! Your next score goes on the leaderboard.'; card.querySelector('.lbform').remove(); })); } else lbP.then(ok=>{ nt.innerHTML=ok?`Score sent to the ${cid==='micro'?'Micro':'Macro'} leaderboard as ${esc(player().nick)}.`:(WK&&uv!=='week'?`Only <a href="#/smack/${cid}/week">this week’s Smackdown (${esc(WK.label)})</a> counts for the leaderboard.`:''); }); }
       card.querySelector('button').onclick=()=>route();
       if(missed.length){ const m=h(`<div style="margin-top:16px"><div class="sub-h">Review what you missed</div></div>`);
         missed.forEach(q=>m.append(h(`<div class="fb no" style="margin-top:8px"><b>${q.q}</b><div>Answer: <b>${q.o[0]}</b>${/[.?!]$/.test(q.o[0])?'':'.'} ${q.w}</div></div>`))); card.append(m); }
