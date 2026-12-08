@@ -22,6 +22,7 @@
    sheetUrl           Google Sheet web app URL for the gradebook, synced progress and leaderboard (see README)
    classCodes         your class codes for the leaderboard
    lessons            topics that have an interactive lesson (files in the lessons folder), always open
+   alwaysOpen         kinds of activity that are never locked, e.g. ['lab'] for the Power Labs
    ===================================================================== */
 window.SETTINGS = {
   passPercent: 70,
@@ -31,6 +32,7 @@ window.SETTINGS = {
   finalQuestions: 30,
   testSecondTry: false,
   bonusQuestions: 15,
+  alwaysOpen: ['lab'],
   sheetUrl: 'https://script.google.com/macros/s/AKfycbwcLLzBPb2ck5qgjiJYQnWIlDYFWHW6Xt1Ti0iimg18943nUQhrhP6ZB1rWV80l-bapAg/exec',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
   classCodes: ['Block 2','Block 4','Block 5','Block 7'],
   lessons: { micro: ['1.1','1.2','1.3','1.4','1.5','1.6','2.1','2.2','2.3','2.4','2.5','2.6','2.7','2.8','2.9','3.1','3.2','3.3','3.4','3.5','3.6','3.7','4.1','4.2','4.3','4.4','4.5','5.1','5.2','5.3','5.4','6.1','6.2','6.3','6.4','6.5'] },
@@ -392,6 +394,7 @@ const done=id=>!!(PROG[id]&&PROG[id].done);
 const unitTopics=u=>ACTS.filter(a=>a.kind==='topic'&&a.unit===u);
 function lockReason(a){
   if(TEACHER||S.allOpen) return null;
+  if((S.alwaysOpen||[]).includes(a.kind)) return null;
   if(a.kind==='topic'){ if(S.topicsInOrder&&a.idx>0){ const prev=unitTopics(a.unit)[a.idx-1]; if(!done(prev.id)) return `Finish ${prev.title} first`; } return null; }
   if((S.openAfterOne||[]).includes(a.kind)&&a.unit){ return unitTopics(a.unit).some(t=>done(t.id))?null:`Finish any one topic practice in Unit ${a.unit.n} to unlock`; }
   if(a.kind==='review'){ const left=unitTopics(a.unit).filter(t=>!done(t.id)); return left.length?`Finish all ${unitTopics(a.unit).length} topic practices to unlock (${left.length} to go)`:null; }
@@ -434,7 +437,7 @@ const MYBADGES=()=>BADGES.filter(b=>!(['micro','macro'].includes(b[0])&&!onSite(
 function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape','lesson'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
 function home(app){
   { const st=student(); if(st&&SHEET()&&!TEACHER){ const b=h(`<div class="row small" style="justify-content:flex-end;gap:8px;margin-bottom:8px">✅ Signed in as <b>${esc(st.name)}</b> · ${esc(st.cls)} · scores go to Ms. Mack’s gradebook <button class="btn ghost sm" type="button">Switch student</button></div>`); b.querySelector('button').onclick=switchStudent; app.append(b); } }
-  app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${S.allOpen?`Everything is open: pick any topic practice, review, test, Power Lab, boss battle or escape room. You need ${S.passPercent}% to finish a practice.`:(S.openAfterOne||[]).length?`Start with a topic practice. Finish any one practice in a unit (${S.passPercent}% or better) to open that unit’s Test, Escape Room and Power Lab. Finish every topic to unlock the Unit Review.`:`Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test and bonus labs. You need ${S.passPercent}% to finish a practice.`}</div></div>`));
+  app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${S.allOpen?`Everything is open: pick any topic practice, review, test, Power Lab, boss battle or escape room. You need ${S.passPercent}% to finish a practice.`:(S.openAfterOne||[]).length?`Start with a topic practice. Finish any one practice in a unit (${S.passPercent}% or better) to open that unit’s Test, Escape Room and Power Lab. Finish every topic to unlock the Unit Review.`:`Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test${(S.alwaysOpen||[]).includes('lab')?'. Power Labs are always open':' and bonus labs'}. You need ${S.passPercent}% to finish a practice.`}</div></div>`));
   const g=h(`<div class="grid2" style="margin-top:16px"></div>`);
   for(const c of DATA.courses){ const st=courseStats(c.id);
     g.append(h(`<a class="course ${c.id}" href="#/course/${c.id}"><div class="small">${c.units.length} units · ${ACTS.filter(a=>a.course===c.id&&a.kind==='topic').length} topics</div><h2>${c.emoji} ${c.name}</h2><p>${c.blurb}</p><div class="bar"><i style="width:${st.pct}%"></i></div><div class="small" style="margin-top:6px">${st.d} of ${st.n} finished</div></a>`)); }
