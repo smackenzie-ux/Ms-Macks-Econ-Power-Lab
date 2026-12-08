@@ -1,6 +1,6 @@
-# Ms. Mack’s Econ Power Lab
+# Ms. Mack’s Micro Econ Power Lab
 
-A password-protected study site for AP Microeconomics and AP Macroeconomics.
+A password-protected study site for AP Microeconomics (Blocks 2, 4, 5 and 7). AP Macroeconomics now has its own site: https://smackenzie-ux.github.io/Ms-Macks-Macro-Power-Lab/
 
 - **78 topic practices** (every AP topic in both courses), each with its own questions
 - **Unit Review** (12 questions) and **Unit Test** (15 questions) for all 12 units, plus a 30-question **Final** for each course
