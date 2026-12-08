@@ -23,6 +23,8 @@
    classCodes         your class codes for the leaderboard
    lessons            topics that have an interactive lesson (files in the lessons folder), always open
    alwaysOpen         kinds of activity that are never locked, e.g. ['lab'] for the Power Labs
+   testNeeds          extra activities a student must finish before a unit test unlocks (on top of the unit review),
+                      e.g. { 'micro-4': ['micro-4-frq','lab-escape'] }
    frq                units that have an FRQ Workshop (files lessons/micro-N-99.js), always open
    ===================================================================== */
 window.SETTINGS = {
@@ -35,6 +37,7 @@ window.SETTINGS = {
   bonusQuestions: 15,
   alwaysOpen: ['lab'],
   frq: { micro: [1,2,3,4,5,6] },
+  testNeeds: { 'micro-4': ['micro-4-frq','lab-escape'] },
   sheetUrl: 'https://script.google.com/macros/s/AKfycbwcLLzBPb2ck5qgjiJYQnWIlDYFWHW6Xt1Ti0iimg18943nUQhrhP6ZB1rWV80l-bapAg/exec',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
   classCodes: ['Block 2','Block 4','Block 5','Block 7'],
   lessons: { micro: ['1.1','1.2','1.3','1.4','1.5','1.6','2.1','2.2','2.3','2.4','2.5','2.6','2.7','2.8','2.9','3.1','3.2','3.3','3.4','3.5','3.6','3.7','4.1','4.2','4.3','4.4','4.5','5.1','5.2','5.3','5.4','6.1','6.2','6.3','6.4','6.5'] },
@@ -401,7 +404,9 @@ function lockReason(a){
   if(a.kind==='topic'){ if(S.topicsInOrder&&a.idx>0){ const prev=unitTopics(a.unit)[a.idx-1]; if(!done(prev.id)) return `Finish ${prev.title} first`; } return null; }
   if((S.openAfterOne||[]).includes(a.kind)&&a.unit){ return unitTopics(a.unit).some(t=>done(t.id))?null:`Finish any one topic practice in Unit ${a.unit.n} to unlock`; }
   if(a.kind==='review'){ const left=unitTopics(a.unit).filter(t=>!done(t.id)); return left.length?`Finish all ${unitTopics(a.unit).length} topic practices to unlock (${left.length} to go)`:null; }
-  if(a.kind==='test'){ return done(`${a.course}-${a.unit.n}-review`)?null:`Pass the Unit ${a.unit.n} Review to unlock`; }
+  if(a.kind==='test'){ if(!done(`${a.course}-${a.unit.n}-review`)) return `Pass the Unit ${a.unit.n} Review to unlock`;
+    const need=done(a.id)?[]:((S.testNeeds||{})[`${a.course}-${a.unit.n}`]||[]).filter(id=>BYID[id]&&!done(id));
+    return need.length?`Also finish ${need.map(id=>BYID[id].title).join(' and ')} to unlock`:null; }
   if(a.kind==='boss'||a.kind==='escape'){ return done(`${a.course}-${a.unit.n}-test`)?null:`Pass the Unit ${a.unit.n} Test to unlock`; }
   if(a.kind==='lab'){ const after=a.lab.after||`${a.course}-${a.unit.n}-review`; const b=BYID[after]; return done(after)?null:`Pass ${b?b.title:'the review'} to unlock`; }
   if(a.kind==='final'){ const tests=ACTS.filter(x=>x.kind==='test'&&x.course===a.course); const left=tests.filter(x=>!done(x.id)); return left.length?`Pass all ${tests.length} unit tests to unlock (${left.length} to go)`:null; }
