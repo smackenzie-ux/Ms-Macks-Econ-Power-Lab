@@ -24,7 +24,7 @@
    lessons            topics that have an interactive lesson (files in the lessons folder), always open
    alwaysOpen         kinds of activity that are never locked, e.g. ['lab'] for the Power Labs
    testNeeds          extra activities a student must finish before a unit test unlocks (on top of the unit review),
-                      e.g. { 'micro-4': ['micro-4-frq','lab-escape'] }
+                      e.g. { 'micro-4': ['micro-4-frq','lab-u4lab'] } for the FRQ Workshop and the Unit 4 Power Lab
    frq                units that have an FRQ Workshop (files lessons/micro-N-99.js), always open
    ===================================================================== */
 window.SETTINGS = {
@@ -37,7 +37,7 @@ window.SETTINGS = {
   bonusQuestions: 15,
   alwaysOpen: ['lab'],
   frq: { micro: [1,2,3,4,5,6] },
-  testNeeds: { 'micro-4': ['micro-4-frq','lab-escape'] },
+  testNeeds: { 'micro-1': ['micro-1-frq','lab-u1lab'], 'micro-2': ['micro-2-frq','lab-u2lab'], 'micro-3': ['micro-3-frq'], 'micro-4': ['micro-4-frq','lab-u4lab'], 'micro-5': ['micro-5-frq'], 'micro-6': ['micro-6-frq'] },
   sheetUrl: 'https://script.google.com/macros/s/AKfycbwcLLzBPb2ck5qgjiJYQnWIlDYFWHW6Xt1Ti0iimg18943nUQhrhP6ZB1rWV80l-bapAg/exec',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
   classCodes: ['Block 2','Block 4','Block 5','Block 7'],
   lessons: { micro: ['1.1','1.2','1.3','1.4','1.5','1.6','2.1','2.2','2.3','2.4','2.5','2.6','2.7','2.8','2.9','3.1','3.2','3.3','3.4','3.5','3.6','3.7','4.1','4.2','4.3','4.4','4.5','5.1','5.2','5.3','5.4','6.1','6.2','6.3','6.4','6.5'] },
