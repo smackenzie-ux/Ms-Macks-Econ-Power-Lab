@@ -97,6 +97,7 @@ calculations and AP-style questions). Students take notes in their notebooks and
 complete a lesson. Lessons are always open and sit at the top of each unit under **Lessons**.
 
 - Every AP Micro topic has a lesson: 36 lessons, 1.1 to 6.5.
+- Each unit also has an FRQ Workshop (files `lessons/micro-N-99.js`, switched on by `frq` in the settings). It walks through one original AP-style free-response question part by part. It is tracked in the same Lessons tabs, as lesson N.99, and earns XP like a lesson.
 - Lessons earn XP: 5 for each exercise finished and 40 for finishing a lesson, each paid once. Three badges (Bookworm, Unit Wizard, Lesson Legend) unlock the headphones, magic wand and sparkles in the unicorn stable. To change the amounts, edit `LESSON_XP` in `index.html`.
 - Students pick up where they left off, on any device (it's saved with the rest of their progress).
 - The list of topics with lessons is the `lessons` line in the **SETTINGS** block of `index.html`.
