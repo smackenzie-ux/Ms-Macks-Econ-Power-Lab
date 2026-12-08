@@ -149,6 +149,11 @@ svg.graph text.tk{font-size:12px; fill:var(--muted); font-family:var(--mono)}
 table.data{border-collapse:collapse; font-family:var(--mono); font-size:15px; background:var(--surface)}
 table.data th,table.data td{border:1.5px solid var(--line); padding:5px 12px; text-align:center}
 table.data th{background:var(--surface-2); font-family:var(--body)}
+.lessonfull{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg)}
+.lessonfull .lbar{display:flex;align-items:center;gap:10px;padding:6px 12px;background:var(--surface);border-bottom:1.5px solid var(--line);flex-wrap:wrap}
+.lessonfull .lbar b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lessonfull iframe{flex:1;width:100%;border:0;background:var(--bg)}
+body.lessonmode{overflow:hidden}
 .labframe{width:100%; height:calc(100vh - 150px); min-height:600px; border:1.5px solid var(--line); border-radius:12px; background:var(--surface)}
 .end{text-align:center; padding:22px}
 .end .big{font-family:var(--display); font-size:44px; font-weight:800}
@@ -405,7 +410,7 @@ function status(a){ const p=PROG[a.id]; const r=lockReason(a);
 
 /* ================= routing ================= */
 function route(){
-  const parts=location.hash.replace(/^#\/?/,'').split('/').filter(Boolean); const app=$('#app'); app.innerHTML='';
+  document.body.classList.remove('lessonmode'); const parts=location.hash.replace(/^#\/?/,'').split('/').filter(Boolean); const app=$('#app'); app.innerHTML='';
   if(TEACHER) app.append(h(`<div class="teacher-bar">👩‍🏫 Teacher mode: everything is unlocked on this device. Students only see what they’ve unlocked.</div>`));
   window.scrollTo(0,0);
   if(!parts.length) return home(app);
@@ -1242,7 +1247,8 @@ async function runLesson(app,a){
   const st=h(`<div class="small" style="margin:10px 0">Opening ${esc(a.title)}… Your progress saves automatically.</div>`); app.append(st);
   try{ window.ENC_LESSONS=window.ENC_LESSONS||{}; if(!window.ENC_LESSONS[a.key]) await loadScript(`lessons/${a.key.replace('.','-')}.js`);
     const html=await decryptText(window.ENC_LESSONS[a.key]); const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));
-    const f=h(`<iframe class="labframe" title="${esc(a.title)}"></iframe>`); LESSON_CTX={a,frame:f,sent:null}; f.src=url; app.append(f);
+    const wrap=h(`<div class="lessonfull" role="dialog" aria-label="${esc(a.title)}"><div class="lbar"><a class="btn sm ghost" href="#/course/${a.course}">← Back to the Power Lab</a><b>${esc(a.title)}</b><span class="small">Progress saves automatically · take notes in your notebook</span></div></div>`);
+    const f=h(`<iframe title="${esc(a.title)}"></iframe>`); LESSON_CTX={a,frame:f,sent:null}; f.src=url; wrap.append(f); app.append(wrap); document.body.classList.add('lessonmode');
     st.textContent='Your progress saves automatically. Take notes in your notebook as you go.'; }
   catch(e){ app.append(h(`<div class="fb no">Couldn’t open this lesson: ${esc(e.message)}</div>`)); }
 }
