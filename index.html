@@ -556,7 +556,10 @@ const BADGES=[
   ['fashion','💅','Fashionista','Dress up a unicorn'],
   ['owl','🦉','Night Owl','Answer a question after 10 PM'],
   ['bird','🐦','Early Bird','Answer a question before 7 AM'],
-  ['hand','🫳','Invisible Hand','Reach the top level']
+  ['hand','🫳','Invisible Hand','Reach the top level'],
+  ['learn1','📖','Bookworm','Finish your first Learn lesson'],
+  ['learnunit','🧙','Unit Wizard','Finish every Learn lesson in a unit'],
+  ['learnall','🌟','Lesson Legend','Finish every Learn lesson in a course']
 ];
 const BY_BADGE=Object.fromEntries(BADGES.map(b=>[b[0],b]));
 function award(id){ if(G.badges[id]) return; G.badges[id]=Date.now(); saveG(); const b=BY_BADGE[id]; if(!b) return;
@@ -577,6 +580,7 @@ function noteAnswer(ok,second){
   else { G.st.streak=0; G.st.wrong++; if(G.st.wrong===3) hotTake('slump'); }
   saveG(); }
 function checkBadges(){
+  lessonBadges();
   const t=(c,n)=>done(`${c}-${n}-test`); const tests=c=>[1,2,3,4,5,6].filter(n=>t(c,n)).length;
   if(tests('micro')+tests('macro')>=1) award('unlocker'); if(tests('micro')===6) award('micro'); if(tests('macro')===6) award('macro');
   if(done('micro-final')||done('macro-final')) award('final');
@@ -623,9 +627,9 @@ const UNICORNS=[
   ['micro',1,'Opportuni-Tea',0],['micro',2,'Sir Plus',40],['micro',3,'Marginal Mabel',80],['micro',4,'Monopony',140],['micro',5,'Wage-onia',190],['micro',6,'Pigou Pegasus',250],
   ['macro',1,'Scarce-ity Sparkle',300],['macro',2,'GDPony',20],['macro',3,'Multiplier Maple',110],['macro',4,'Fed-erica',170],['macro',5,'Stagfla-Shun',220],['macro',6,'Forex Fiona',330]];
 const WARDROBE={
-  hat:[['','None',0],['🎩','Top hat',1],['👒','Sun hat',2],['🧢','Cap',2],['🤠','Cowboy hat',3],['🎉','Party hat',4],['🎓','Grad cap',5],['👑','Crown','boss1']],
+  hat:[['','None',0],['🎩','Top hat',1],['👒','Sun hat',2],['🧢','Cap',2],['🤠','Cowboy hat',3],['🎉','Party hat',4],['🎓','Grad cap',5],['🎧','Headphones','learn1'],['👑','Crown','boss1']],
   eyes:[['','None',0],['👓','Glasses',1],['🕶️','Shades',3],['🥽','Goggles',6]],
-  acc:[['','None',0],['🎀','Bow',1],['💼','Briefcase',3],['📈','Supply & demand graph','goblin'],['🪙','Gold coin',5],['🌈','Rainbow',7],['🔥','Flames','streak10']],
+  acc:[['','None',0],['🎀','Bow',1],['💼','Briefcase',3],['📈','Supply & demand graph','goblin'],['🪙','Gold coin',5],['🌈','Rainbow',7],['🔥','Flames','streak10'],['🪄','Magic wand','learnunit'],['✨','Sparkles','learnall']],
   bg:[['pasture','Pasture',0],['gsd','Supply & demand',1],['gppc','PPC',2],['sunset','Sunset',2],['gcost','Cost curves',3],['galaxy','Galaxy',4],['gmono','Monopoly',6],['rainbow','Rainbow road','hand']]
 };
 const itemOpen=req=>TEACHER||(typeof req==='number'?levelOf(G.xp).n>=req:!!G.badges[req]);
@@ -1266,8 +1270,24 @@ window.addEventListener('message',e=>{ const c=LESSON_CTX; if(!c||!c.frame.isCon
   const p=PROG[a.id]||{started:Date.now()}; const was=!!p.done;
   p.state=m.state&&typeof m.state==='object'?m.state:p.state; p.best=Math.round(100*d/total); p.done=was||(d===total&&s.complete===true); PROG[a.id]=p; saveProg();
   lessonSheet(a,s,false);
+  lessonRewards(a,p,d);
   if(p.done&&!was){ party(); }
 });
+/* Lessons earn XP: 5 per finished exercise (counted once, capped) and 40 for finishing the lesson (once).
+   What has been paid is stored with the lesson's progress, so replaying or switching device can't pay twice. */
+const LESSON_XP={each:5,finish:40,cap:40};
+function lessonRewards(a,p,d){ if(TEACHER) return; let gain=0;
+  const paid=Math.max(0,Number(p.xpEx)||0), now=Math.min(LESSON_XP.cap,d);
+  if(now>paid){ gain+=(now-paid)*LESSON_XP.each; p.xpEx=now; }
+  if(p.done&&!p.xpDone){ gain+=LESSON_XP.finish; p.xpDone=1; }
+  if(!gain) return; PROG[a.id]=p; saveProg(); gainXP(gain);
+  toast(`<span class="tbadge">📖</span><span><b>+${gain} XP</b><br><span class="small">${p.xpDone&&gain>=LESSON_XP.finish?'Lesson finished!':'Lesson progress'}</span></span>`,'xp');
+  lessonBadges(); }
+function lessonBadges(){ const ls=ACTS.filter(x=>x.kind==='lesson'); if(!ls.some(x=>done(x.id))) return; award('learn1');
+  const groups={}; ls.forEach(x=>{ const k=x.course+'|'+x.unit.n; (groups[k]=groups[k]||[]).push(x); });
+  if(Object.values(groups).some(g=>g.length>1&&g.every(x=>done(x.id)))) award('learnunit');
+  const byC={}; ls.forEach(x=>(byC[x.course]=byC[x.course]||[]).push(x));
+  if(Object.values(byC).some(g=>g.length>=6&&g.every(x=>done(x.id)))) award('learnall'); }
 
 /* ================= boot ================= */
 (async function boot(){

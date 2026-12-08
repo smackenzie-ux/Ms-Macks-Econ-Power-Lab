@@ -97,6 +97,7 @@ calculations and AP-style questions). Students take notes in their notebooks and
 complete a lesson. Lessons are always open and sit at the top of each unit under **Lessons**.
 
 - Every AP Micro topic has a lesson: 36 lessons, 1.1 to 6.5.
+- Lessons earn XP: 5 for each exercise finished and 40 for finishing a lesson, each paid once. Three badges (Bookworm, Unit Wizard, Lesson Legend) unlock the headphones, magic wand and sparkles in the unicorn stable. To change the amounts, edit `LESSON_XP` in `index.html`.
 - Students pick up where they left off, on any device (it's saved with the rest of their progress).
 - The list of topics with lessons is the `lessons` line in the **SETTINGS** block of `index.html`.
 - The lesson files are in the `lessons` folder and are encrypted like the labs.
