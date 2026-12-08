@@ -90,6 +90,24 @@ practice tracking and completion, and give real grades from tests you give in cl
 reached, students can tap "Practice without saving" and keep working; nothing is lost on their device.
 If you edit the script later, use **Deploy → Manage deployments → edit → Version: New version → Deploy** so the URL stays the same.
 
+## Interactive lessons
+
+Each lesson is a self-paced slideshow: short **Learn** slides, then exercises (fill-in notes, sorting, graph tasks,
+calculations and AP-style questions). Students take notes in their notebooks and must finish **every exercise** to
+complete a lesson. Lessons are always open and sit at the top of each unit under **Lessons**.
+
+- Students pick up where they left off, on any device (it's saved with the rest of their progress).
+- The list of topics with lessons is the `lessons` line in the **SETTINGS** block of `index.html`.
+- The lesson files are in the `lessons` folder and are encrypted like the labs.
+
+**Tracking.** With the gradebook on, the Sheet gets one tab per class, named like **Lessons BLOCK 2**: one row per
+student per lesson, the time they first opened it, and a ✓ under **Ex 1, Ex 2…** for every exercise they tried.
+The **Lesson Key** tab lists what each exercise number is. These tabs are separate from the Gradebook tab.
+
+**One-time step after updating the script:** paste the new `leaderboard/Code.gs` into your Sheet's Apps Script
+(Extensions → Apps Script), save, then **Deploy → Manage deployments → edit (pencil) → Version: New version → Deploy**.
+The web app URL stays the same.
+
 ## How private is it?
 
 The questions, answers and labs are encrypted (AES-256) and only unlock in the browser with a correct password.

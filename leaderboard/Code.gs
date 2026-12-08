@@ -14,6 +14,8 @@
  *  Students    sign-ins, last seen, and a reset-PIN column you can clear
  *  Progress    each student's saved progress (used to sync devices; don't edit)
  *  Scores      Smackdown leaderboard entries
+ *  Lessons BLOCK 2 (one tab per class)  who opened each interactive lesson, and a ✓ for every exercise they tried
+ *  Lesson Key  what each exercise number means, lesson by lesson
  * To remove a student or a bad nickname, delete their row(s).
  */
 const CLASS_CODES = ['BLOCK 2','BLOCK 4','BLOCK 5','BLOCK 7','CLASS 1'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
@@ -71,6 +73,7 @@ function doPost(e) {
     if (d.action === 'signin') return json_({ ok: true, name: st.name, created: !!st.created, progress: loadProgress_(c, n) });
     if (d.action === 'save') { saveProgress_(c, n, d.data); return json_({ ok: true }); }
     if (d.action === 'result') { result_(c, st.name, d); return json_({ ok: true }); }
+    if (d.action === 'lesson') { lesson_(c, st.name, d); return json_({ ok: true }); }
     return json_({ ok: false, error: 'action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
   finally { try { lock.releaseLock(); } catch (e2) {} }
@@ -132,4 +135,35 @@ function top_(p) {
   const best = {};
   rows.forEach(r => { const k = r[3] + '|' + r[4]; if (!best[k] || r[5] > best[k].score) best[k] = { nick: r[4], cls: r[3], score: r[5] }; });
   return { ok: true, week: wk, rows: Object.values(best).sort((a, b) => b.score - a.score).slice(0, 20) };
+}
+
+/* Interactive lessons. One tab per class: Student | Lesson | Opened | Ex 1 | Ex 2 | …
+   A ✓ means the student interacted with (checked an answer on) that exercise. Ticks are never removed.
+   The Lesson Key tab lists what each exercise number is for every lesson. */
+function lesson_(c, n, d) {
+  const id = String(d.lesson || '');
+  if (!/^(micro|macro)-\d\.\d{1,2}$/.test(id)) throw new Error('lesson');
+  const title = String(d.title || id).replace(/[\r\n\t]/g, ' ').replace(/^[=+\-@]+/, '').slice(0, 80);
+  const ex = (Array.isArray(d.ex) ? d.ex : []).slice(0, 60).map(v => v ? 1 : 0);
+  const names = (Array.isArray(d.names) ? d.names : []).slice(0, 60).map(x => String(x).replace(/[\r\n\t]/g, ' ').replace(/^[=+\-@]+/, '').slice(0, 80));
+  const sh = tab_('Lessons ' + c, ['Student', 'Lesson', 'Opened']);
+  const need = 3 + Math.max(ex.length, names.length);
+  let width = sh.getLastColumn();
+  if (width < need) {
+    const hdr = []; for (let i = width + 1; i <= need; i++) hdr.push('Ex ' + (i - 3));
+    sh.getRange(1, width + 1, 1, hdr.length).setValues([hdr]).setFontWeight('bold'); width = need;
+  }
+  const rows = sh.getDataRange().getValues(); let r = 0;
+  for (let i = 1; i < rows.length; i++) if (String(rows[i][0]).toLowerCase() === n.toLowerCase() && String(rows[i][1]) === title) { r = i + 1; break; }
+  if (!r) { sh.appendRow([n, title, new Date()]); r = sh.getLastRow(); }
+  if (ex.length) {
+    const cur = sh.getRange(r, 4, 1, ex.length).getValues()[0];
+    const next = cur.map((v, i) => (ex[i] || v === '✓') ? '✓' : v);
+    if (next.join('|') !== cur.join('|')) sh.getRange(r, 4, 1, ex.length).setValues([next]);
+  }
+  if (names.length) {
+    const key = tab_('Lesson Key', ['Lesson', 'Exercise', 'What it is']);
+    const have = key.getDataRange().getValues().some(row => String(row[0]) === title);
+    if (!have) key.getRange(key.getLastRow() + 1, 1, names.length, 3).setValues(names.map((x, i) => [title, 'Ex ' + (i + 1), x]));
+  }
 }

@@ -21,6 +21,7 @@
    bonusQuestions     most questions in a targeted Bonus Practice Test
    sheetUrl           Google Sheet web app URL for the gradebook, synced progress and leaderboard (see README)
    classCodes         your class codes for the leaderboard
+   lessons            topics that have an interactive lesson (files in the lessons folder), always open
    ===================================================================== */
 window.SETTINGS = {
   passPercent: 70,
@@ -32,6 +33,7 @@ window.SETTINGS = {
   bonusQuestions: 15,
   sheetUrl: 'https://script.google.com/macros/s/AKfycbyi1tvs1PKdJhu14VhQCBG7hbs9wgLEe98vNhUeO14XuBiUYbgRY491TgLmVlTZVWcwkA/exec',         // Google Apps Script web app URL: turns on sign-in, the gradebook, synced progress and the leaderboard
   classCodes: ['Block 2','Block 4','Block 5','Block 7'],
+  lessons: { micro: ['1.1','1.2','1.3','1.4','1.5','1.6','4.2'] },
   weeklySmack: { micro: { units: [3, 4], from: '2026-12-07', to: '2026-12-13' } }   // this week's Smackdown: only these units count for the leaderboard        // e.g. ['P1','P2','P5'] so students pick their class from a list
 };
 </script>
@@ -367,6 +369,7 @@ function index(){
   ACTS=[]; BYID={};
   for(const c of DATA.courses){ for(const u of c.units){
     u.course=c.id;
+    u.topics.forEach((t,i)=>{ if(((S.lessons||{})[c.id]||[]).includes(t.id)) ACTS.push({kind:'lesson',id:`${c.id}-${t.id}-lesson`,key:`${c.id}-${t.id}`,course:c.id,unit:u,topic:t,title:`${t.id} ${t.t}: Lesson`,icon:'📖'}); });
     u.topics.forEach((t,i)=>{ const a={kind:'topic',id:`${c.id}-${t.id}`,course:c.id,unit:u,topic:t,idx:i,title:`${t.id} ${t.t}`,icon:'✏️'}; ACTS.push(a); });
     ACTS.push({kind:'review',id:`${c.id}-${u.n}-review`,course:c.id,unit:u,title:`Unit ${u.n} Review`,icon:'🧩'});
     ACTS.push({kind:'test',id:`${c.id}-${u.n}-test`,course:c.id,unit:u,title:`Unit ${u.n} Test`,icon:'🏁'});
@@ -397,6 +400,7 @@ const unlocked=a=>!lockReason(a);
 function record(a,pct){ const was=ACTS.filter(unlocked).map(x=>x.id); const p=PROG[a.id]||{best:0,tries:0,done:false}; p.tries++; p.best=Math.max(p.best,pct); if(pct>=S.passPercent) p.done=true; PROG[a.id]=p; saveProg();
   return ACTS.filter(x=>unlocked(x)&&!was.includes(x.id)); }
 function status(a){ const p=PROG[a.id]; const r=lockReason(a);
+  if(a.kind==='lesson') return p&&p.done?`<span class="badge done">✓ Done</span>`:p&&p.started?`<span class="badge">${p.best||0}% done</span>`:`<span class="badge">New</span>`;
   if(r) return `<span class="badge lock">🔒 Locked</span>`; if(p&&p.done) return `<span class="badge done">✓ ${p.best}%</span>`; if(p) return `<span class="badge">Best ${p.best}%</span>`; return `<span class="badge">New</span>`; }
 
 /* ================= routing ================= */
@@ -422,7 +426,7 @@ const SITE=()=>DATA.courses.length===1?DATA.courses[0].id:'micro';
 const onSite=c=>DATA.courses.some(x=>x.id===c);
 const MYUNI=()=>UNICORNS.filter(([c])=>onSite(c));
 const MYBADGES=()=>BADGES.filter(b=>!(['micro','macro'].includes(b[0])&&!onSite(b[0])));
-function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
+function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape','lesson'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
 function home(app){
   { const st=student(); if(st&&SHEET()&&!TEACHER){ const b=h(`<div class="row small" style="justify-content:flex-end;gap:8px;margin-bottom:8px">✅ Signed in as <b>${esc(st.name)}</b> · ${esc(st.cls)} · scores go to Ms. Mack’s gradebook <button class="btn ghost sm" type="button">Switch student</button></div>`); b.querySelector('button').onclick=switchStudent; app.append(b); } }
   app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${S.allOpen?`Everything is open: pick any topic practice, review, test, Power Lab, boss battle or escape room. You need ${S.passPercent}% to finish a practice.`:(S.openAfterOne||[]).length?`Start with a topic practice. Finish any one practice in a unit (${S.passPercent}% or better) to open that unit’s Test, Escape Room and Power Lab. Finish every topic to unlock the Unit Review.`:`Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test and bonus labs. You need ${S.passPercent}% to finish a practice.`}</div></div>`));
@@ -443,7 +447,7 @@ function home(app){
   app.append(h(`<p class="small" style="margin-top:22px">Your progress is saved in this browser on this device. If you switch devices or clear your browser, it starts over. <button class="btn ghost sm" id="reset" type="button">Reset my progress</button></p>`));
   $('#reset').onclick=()=>{ if(confirm('Erase all your progress on this device?')){ PROG={}; saveProg(); LS.removeItem(GKEY); LS.removeItem(SMKEY); location.reload(); } };
 }
-function actRow(a,big){ const r=lockReason(a); const sub=r||({topic:'Topic practice',review:'Mixed practice across the whole unit',test:'Exam-style test on the whole unit',lab:a.lab&&a.lab.d||'Bonus lab',boss:'Beat the unit boss: right answers drain its health',escape:'Four locks, weird clues, one vault',final:'Exam-style questions from every unit'}[a.kind]);
+function actRow(a,big){ const r=lockReason(a); const sub=r||({lesson:'Interactive lesson: learn it, then try every exercise',topic:'Topic practice',review:'Mixed practice across the whole unit',test:'Exam-style test on the whole unit',lab:a.lab&&a.lab.d||'Bonus lab',boss:'Beat the unit boss: right answers drain its health',escape:'Four locks, weird clues, one vault',final:'Exam-style questions from every unit'}[a.kind]);
   return `<a class="act${big?' big':''}${r?' locked':''}" ${r?'aria-disabled="true"':`href="#/do/${a.id}"`}><span class="ic">${r?'🔒':a.icon}</span><span class="nm"><b>${esc(a.title)}</b><span>${esc(sub)}</span></span>${status(a)}</a>`; }
 function coursePage(app,cid){
   const c=DATA.courses.find(x=>x.id===cid); if(!c) return home(app);
@@ -459,6 +463,7 @@ function coursePage(app,cid){
     if(String(u.n)===open) det.open=true;
     det.addEventListener('toggle',()=>{ if(det.open) SS.setItem('apecon-open-'+cid,u.n); });
     const b=det.querySelector('.body');
+    const les=ACTS.filter(a=>a.kind==='lesson'&&a.unit===u); if(les.length){ b.append(h(`<div class="sub-h">Lessons (start here, take notes in your notebook)</div>`)); les.forEach(l=>b.append(h(actRow(l)))); }
     b.append(h(`<div class="sub-h">Topic practice</div>`)); ts.forEach(t=>b.append(h(actRow(t))));
     b.append(h(`<div class="sub-h">Whole unit</div>`)); ['review','test'].forEach(k=>b.append(h(actRow(BYID[`${cid}-${u.n}-${k}`],true))));
     const fun=ACTS.filter(a=>(a.kind==='boss'||a.kind==='escape')&&a.unit===u); if(fun.length){ b.append(h(`<div class="sub-h">Boss battle and escape room</div>`)); fun.forEach(l=>b.append(h(actRow(l)))); }
@@ -1010,6 +1015,7 @@ function activity(app,a){
   const head=h(`<div class="stack"><div class="small">${a.course==='micro'?'AP Microeconomics':'AP Macroeconomics'}${a.unit?` · Unit ${a.unit.n}: ${esc(a.unit.t)}`:''}</div><h2 style="font-size:30px">${a.icon} ${esc(a.title)}</h2></div>`);
   app.append(head);
   if(a.kind==='lab') return runLab(app,a);
+  if(a.kind==='lesson') return runLesson(app,a);
   if(a.kind==='boss') return runBoss(app,a);
   if(a.kind==='escape') return runEscape(app,a);
   const tip=a.kind==='topic'?a.topic.tip:a.kind==='final'?'Pace yourself: on the real exam you get about 70 seconds per multiple-choice question. Draw a quick graph in the margin when a question describes a shift.':a.unit.tip;
@@ -1227,6 +1233,35 @@ async function runLab(app,a){
     const nt=$('#newtab',st); nt.href=url; nt.hidden=false; }
   catch(e){ app.append(h(`<div class="fb no">Couldn’t open this lab: ${esc(e.message)}</div>`)); }
 }
+
+/* ---- interactive lessons: decrypted into a frame; the lesson reports progress with postMessage ----
+   Saved in PROG[id]: {started, done, best (% of exercises done), state (to resume)}.
+   The Sheet gets who opened the lesson and which exercises they interacted with (Lessons <class> tabs). */
+let LESSON_CTX=null;
+async function runLesson(app,a){
+  const st=h(`<div class="small" style="margin:10px 0">Opening ${esc(a.title)}… Your progress saves automatically.</div>`); app.append(st);
+  try{ window.ENC_LESSONS=window.ENC_LESSONS||{}; if(!window.ENC_LESSONS[a.key]) await loadScript(`lessons/${a.key.replace('.','-')}.js`);
+    const html=await decryptText(window.ENC_LESSONS[a.key]); const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));
+    const f=h(`<iframe class="labframe" title="${esc(a.title)}"></iframe>`); LESSON_CTX={a,frame:f,sent:null}; f.src=url; app.append(f);
+    st.textContent='Your progress saves automatically. Take notes in your notebook as you go.'; }
+  catch(e){ app.append(h(`<div class="fb no">Couldn’t open this lesson: ${esc(e.message)}</div>`)); }
+}
+function lessonSheet(a,stats,force){ const stu=student(); if(!stu||!SHEET()||TEACHER) return;
+  const ex=(Array.isArray(stats.ex)?stats.ex:[]).slice(0,60).map(v=>v?1:0); const sig=ex.join('');
+  if(!force&&LESSON_CTX&&LESSON_CTX.sent===sig) return; if(LESSON_CTX) LESSON_CTX.sent=sig;
+  const names=(Array.isArray(stats.names)?stats.names:[]).slice(0,60).map(x=>String(x).slice(0,80));
+  sheetPost({action:'lesson',cls:stu.cls,name:stu.name,pin:stu.pin,lesson:a.key,title:a.title.replace(/: Lesson$/,''),ex,names},true).catch(()=>{}); }
+window.addEventListener('message',e=>{ const c=LESSON_CTX; if(!c||!c.frame.isConnected||e.source!==c.frame.contentWindow) return;
+  const m=e.data; if(!m||m.src!=='mack-lesson'||m.id!==c.a.key) return; const a=c.a;
+  if(m.type==='ready'){ const p=PROG[a.id]||{}; c.frame.contentWindow.postMessage({src:'mack-host',type:'init',state:p.state||null},'*');
+    if(!p.started){ p.started=Date.now(); PROG[a.id]=p; saveProg(); } lessonSheet(a,m.stats||{},true); return; }
+  if(m.type!=='progress'&&m.type!=='complete') return;
+  const s=m.stats||{}; const total=Math.max(1,Math.min(200,Number(s.total)||1)); const d=Math.max(0,Math.min(total,Number(s.done)||0));
+  const p=PROG[a.id]||{started:Date.now()}; const was=!!p.done;
+  p.state=m.state&&typeof m.state==='object'?m.state:p.state; p.best=Math.round(100*d/total); p.done=was||(d===total&&s.complete===true); PROG[a.id]=p; saveProg();
+  lessonSheet(a,s,false);
+  if(p.done&&!was){ party(); }
+});
 
 /* ================= boot ================= */
 (async function boot(){
