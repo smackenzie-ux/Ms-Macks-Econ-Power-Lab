@@ -1253,6 +1253,7 @@ function reportPage(app,course){
 
 /* ---- bonus labs (Ms. Mack's Power Labs), decrypted into a frame ---- */
 async function runLab(app,a){
+  window.CUR_LAB=a;
   const st=h(`<div class="small" style="margin:10px 0">Opening ${esc(a.title)}… <button class="btn sm gold" type="button" style="margin-left:8px">Mark this lab finished ✓</button> <a class="btn sm ghost" target="_blank" rel="noopener" id="newtab" hidden>Open in a new tab ↗</a></div>`); app.append(st);
   st.querySelector('button').onclick=()=>{ const n=record(a,100); party(); st.querySelector('button').textContent='Finished ✓'; if(n.length) app.append(h(`<div class="unlock-note">🔓 Unlocked: ${n.map(x=>esc(x.title)).join(', ')}</div>`)); };
   try{ window.ENC_LABS=window.ENC_LABS||{}; if(!window.ENC_LABS[a.lab.id]) await loadScript(`labs/${a.lab.id}.js`);
@@ -1336,6 +1337,9 @@ function lessonBadges(){ const ls=ACTS.filter(x=>x.kind==='lesson'); if(!ls.some
   const byC={}; ls.forEach(x=>(byC[x.course]=byC[x.course]||[]).push(x));
   if(Object.values(byC).some(g=>g.length>=6&&g.every(x=>done(x.id)))) award('learnall'); }
 
+// Lab FRQs post their saved self-score here, and it goes to the gradebook.
+window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||d.type!=='apecon-frq'||!a) return; if(![...document.querySelectorAll('.labframe')].some(f=>f.contentWindow===e.source)) return;
+  logResult({id:`${a.id}-${d.frq}`,title:`${a.title}: ${d.title}`,kind:'frq',course:a.course,unit:a.unit?a.unit.n:'',pct:Math.round(100*d.points/d.total),points:d.points,total:d.total,missed:d.missed||'',minutes:''}); });
 /* ================= boot ================= */
 (async function boot(){
   if(!window.LOCK){ $('#app').innerHTML='<div class="card">The lock file (lock.js) is missing. Upload lock.js next to index.html.</div>'; return; }
