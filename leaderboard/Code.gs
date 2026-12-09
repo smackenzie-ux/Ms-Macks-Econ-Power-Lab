@@ -16,6 +16,8 @@
  *  Scores      Smackdown leaderboard entries
  *  Lessons BLOCK 2 (one tab per class)  who opened each interactive lesson, and a ✓ for every exercise they tried
  *  Lesson Key  what each exercise number means, lesson by lesson
+ *  DoNow       one row per student per Daily Do Now (points feed the Do Now leaderboard)
+ *  Tab switches  one row every time a student leaves the Do Now tab (sort by Student to see who switches most)
  * To remove a student or a bad nickname, delete their row(s).
  */
 const CLASS_CODES = ['BLOCK 2','BLOCK 4','BLOCK 5','BLOCK 7','CLASS 1'];          // e.g. ['P1','P2','P5']; empty = accept any short class code
@@ -55,6 +57,7 @@ function student_(c, n, pinHash, create) {
 function doGet(e) {
   const p = e.parameter || {};
   if (p.action === 'top') return json_(top_(p));
+  if (p.action === 'dntop') return json_(dntop_(p));
   return json_({ ok: true, hello: 'Econ Power Lab sheet', classes: CLASS_CODES });
 }
 
@@ -74,6 +77,8 @@ function doPost(e) {
     if (d.action === 'save') { saveProgress_(c, n, d.data); return json_({ ok: true }); }
     if (d.action === 'result') { result_(c, st.name, d); return json_({ ok: true }); }
     if (d.action === 'lesson') { lesson_(c, st.name, d); return json_({ ok: true }); }
+    if (d.action === 'donow') return json_(donow_(c, st.name, d));
+    if (d.action === 'leave') return json_(leave_(c, st.name, d));
     return json_({ ok: false, error: 'action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
   finally { try { lock.releaseLock(); } catch (e2) {} }
@@ -166,4 +171,41 @@ function lesson_(c, n, d) {
     const have = key.getDataRange().getValues().some(row => String(row[0]) === title);
     if (!have) key.getRange(key.getLastRow() + 1, 1, names.length, 3).setValues(names.map((x, i) => [title, 'Ex ' + (i + 1), x]));
   }
+}
+
+/* Daily Do Now: one row per student per day (best score kept), season leaderboard + block (team) totals */
+const DN_HEAD = ['Time', 'Date', 'Class', 'Student', 'Nickname', 'Game', 'Points', 'Right', 'Questions', 'Late', 'Tab switches'];
+const SW_HEAD = ['Time', 'Do Now', 'Class', 'Student', 'Seconds away'];
+const dnDate_ = v => v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v).replace(/^'/, '');
+function donow_(c, n, d) {
+  const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'date' };
+  const pts = Math.max(0, Math.min(250, Math.round(Number(d.pts) || 0)));
+  let nick = String(d.nick || '').trim(); if (!/^[A-Za-z0-9 _.\-]{2,16}$/.test(nick) || BAD.test(nick.replace(/[^a-z]/gi, ''))) nick = '';
+  const sh = tab_('DoNow', DN_HEAD); const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) if (dnDate_(rows[i][1]) === date && key_(rows[i][2], String(rows[i][3])) === key_(c, n)) {
+    if (pts > Number(rows[i][6])) sh.getRange(i + 1, 1, 1, 11).setValues([[new Date(), "'" + date, c, n, nick, String(d.game || ''), pts, Number(d.right) || 0, Number(d.n) || 0, d.late ? 'yes' : '', Number(d.leaves) || 0]]);
+    return { ok: true };
+  }
+  sh.appendRow([new Date(), "'" + date, c, n, nick, String(d.game || '').slice(0, 20), pts, Number(d.right) || 0, Number(d.n) || 0, d.late ? 'yes' : '', Number(d.leaves) || 0]);
+  return { ok: true };
+}
+function leave_(c, n, d) {
+  const secs = Math.max(1, Math.min(7200, Math.round(Number(d.secs) || 1)));
+  tab_('Tab switches', SW_HEAD).appendRow([new Date(), "'" + String(d.date || '').slice(0, 10), c, n, secs]);
+  return { ok: true };
+}
+function dntop_(p) {
+  const cls = cls_(p.cls || 'ALL'); const rows = tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1);
+  const kids = {}, teams = {};
+  rows.forEach(r => { const k = key_(r[2], String(r[3])); const parts = String(r[3]).split(' ');
+    const who = kids[k] = kids[k] || { cls: r[2], nick: r[4] || (parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '')), pts: 0, days: 0 };
+    if (r[4]) who.nick = r[4]; who.pts += Number(r[6]) || 0; who.days++; });
+  const tz = Session.getScriptTimeZone(), today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), sw = {};
+  tab_('Tab switches', SW_HEAD).getDataRange().getValues().slice(1).forEach(r => { const k = key_(r[2], String(r[3])); const parts = String(r[3]).split(' ');
+    const x = sw[k] = sw[k] || { cls: r[2], nick: (kids[k] && kids[k].nick) || (parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '')), n: 0, secs: 0, today: 0 };
+    x.n++; x.secs += Number(r[4]) || 0; if (r[0] instanceof Date && Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') === today) x.today++; });
+  Object.values(kids).forEach(k => { const t = teams[k.cls] = teams[k.cls] || { cls: k.cls, pts: 0, n: 0 }; t.pts += k.pts; t.n++; });
+  return { ok: true, rows: Object.values(kids).filter(k => cls === 'ALL' || k.cls === cls).sort((a, b) => b.pts - a.pts).slice(0, 25),
+    switches: Object.values(sw).sort((a, b) => b.n - a.n).slice(0, 60),
+    teams: Object.values(teams).map(t => ({ cls: t.cls, pts: t.pts, avg: Math.round(t.pts / t.n) })).sort((a, b) => b.avg - a.avg) };
 }
