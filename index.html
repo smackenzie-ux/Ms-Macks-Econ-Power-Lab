@@ -434,6 +434,7 @@ function route(){
   if(parts[0]==='me') return mePage(app);
   if(parts[0]==='stable') return stablePage(app);
   if(parts[0]==='daily') return dailyPage(app);
+  if(parts[0]==='donow'&&window.DN) return DN.page(app,parts[1],parts[2]);
   if(parts[0]==='speed'&&parts[1]) return speedPage(app,parts[1]);
   if(parts[0]==='leaders') return leadersPage(app,parts[1]);
   if(parts[0]==='bonus'&&parts[1]) return bonusPage(app,parts[1],(parts[2]||'').split(',').filter(Boolean));
@@ -446,6 +447,7 @@ const MYBADGES=()=>BADGES.filter(b=>!(['micro','macro'].includes(b[0])&&!onSite(
 function courseStats(cid){ const as=ACTS.filter(a=>a.course===cid&&!['lab','boss','escape','lesson','frq'].includes(a.kind)); const d=as.filter(a=>done(a.id)).length; return {d,n:as.length,pct:Math.round(100*d/as.length)}; }
 function home(app){
   { const st=student(); if(st&&SHEET()&&!TEACHER){ const b=h(`<div class="row small" style="justify-content:flex-end;gap:8px;margin-bottom:8px">✅ Signed in as <b>${esc(st.name)}</b> · ${esc(st.cls)} · scores go to Ms. Mack’s gradebook <button class="btn ghost sm" type="button">Switch student</button></div>`); b.querySelector('button').onclick=switchStudent; app.append(b); } }
+  if(window.DN&&DATA.donow) app.append(DN.banner());
   app.append(h(`<div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${S.allOpen?`Everything is open: pick any topic practice, review, test, Power Lab, boss battle or escape room. You need ${S.passPercent}% to finish a practice.`:(S.openAfterOne||[]).length?`Start with a topic practice. Finish any one practice in a unit (${S.passPercent}% or better) to open that unit’s Test, Escape Room and Power Lab. Finish every topic to unlock the Unit Review.`:`Start with a topic practice. Finish every topic in a unit to unlock the Unit Review, then pass the review to unlock the Unit Test${(S.alwaysOpen||[]).includes('lab')?'. Power Labs are always open':' and bonus labs'}. You need ${S.passPercent}% to finish a practice.`}</div></div>`));
   const g=h(`<div class="grid2" style="margin-top:16px"></div>`);
   for(const c of DATA.courses){ const st=courseStats(c.id);
@@ -472,7 +474,7 @@ function coursePage(app,cid){
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← All courses</a><span class="row"><span class="small">${st.d} of ${st.n} finished</span><a class="btn gold sm" href="#/report/${cid}">📊 My report and flagged questions</a></span></div>`));
   { const b=Object.entries(smackBest()).filter(([k])=>k.startsWith(cid+'-')).reduce((m,[,v])=>Math.max(m,v.score),0);
     app.append(h(`<a class="smack-banner" href="#/smack/${cid}"><span class="ic">🥊</span><span><b>Econ Smackdown</b><span class="small">${weekSmack(cid)?`This week: ${esc(weekSmack(cid).label)}! `:''}90 seconds, 3 hearts, combos and speed bonuses. ${b?`Your best: ${b.toLocaleString()}`:'Set your first high score!'}</span></span><span class="go">Play ›</span></a>`));
-    app.append(h(`<div class="row" style="margin-top:10px"><a class="btn ghost" href="#/vocab/${cid}">📚 Vocab & key concepts</a><a class="btn ghost" href="#/speed/${cid}">📈 Graph Speedrun</a><a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a><a class="btn ghost" href="#/daily">📅 Daily Drop</a></div>`)); }
+    app.append(h(`<div class="row" style="margin-top:10px"><a class="btn ghost" href="#/vocab/${cid}">📚 Vocab & key concepts</a><a class="btn ghost" href="#/speed/${cid}">📈 Graph Speedrun</a><a class="btn ghost" href="#/leaders/${cid}">🏆 Leaderboard</a><a class="btn ghost" href="#/daily">📅 Daily Drop</a>${window.DN&&DATA.donow?'<a class="btn ghost" href="#/donow">☀️ Do Now</a>':''}</div>`)); }
   const w=h(`<div class="stack ${cid}" style="margin-top:14px"><h2 style="font-size:32px">${c.emoji} ${c.name}</h2></div>`); app.append(w);
   const open=SS.getItem('apecon-open-'+cid);
   for(const u of c.units){ const ts=unitTopics(u); const d=ts.filter(t=>done(t.id)).length;
@@ -1311,5 +1313,6 @@ function lessonBadges(){ const ls=ACTS.filter(x=>x.kind==='lesson'); if(!ls.some
   gate(STALE?'The class password has changed. Enter the new one from Ms. Mack.':'');
 })();
 </script>
+<script src="donow.js?v=dn1209"></script>
 </body>
 </html>
