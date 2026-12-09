@@ -1305,7 +1305,7 @@ function lessonBadges(){ const ls=ACTS.filter(x=>x.kind==='lesson'); if(!ls.some
   const byC={}; ls.forEach(x=>(byC[x.course]=byC[x.course]||[]).push(x));
   if(Object.values(byC).some(g=>g.length>=6&&g.every(x=>done(x.id)))) award('learnall'); }
 
-// Lab FRQs (Saeed's Revenge style) post their saved self-score here, and it goes to the gradebook.
+// Lab FRQs post their saved self-score here, and it goes to the gradebook.
 window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||d.type!=='apecon-frq'||!a) return; if(![...document.querySelectorAll('.labframe')].some(f=>f.contentWindow===e.source)) return;
   logResult({id:`${a.id}-${d.frq}`,title:`${a.title}: ${d.title}`,kind:'frq',course:a.course,unit:a.unit?a.unit.n:'',pct:Math.round(100*d.points/d.total),points:d.points,total:d.total,missed:d.missed||'',minutes:''}); });
 /* ================= boot ================= */
