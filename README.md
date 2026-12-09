@@ -3,7 +3,7 @@
 A password-protected study site for AP Microeconomics (Blocks 2, 4, 5 and 7). AP Macroeconomics now has its own site: https://smackenzie-ux.github.io/Ms-Macks-Macro-Power-Lab/
 
 - **78 topic practices** (every AP topic in both courses), each with its own questions
-- **Unit Review** (12 questions) and **Unit Test** (15 questions) for all 12 units, plus a 30-question **Final** for each course
+- **Unit Review** (12 questions) and **Unit Test** (15 questions) for all 12 units, plus a 60-question **Final** (AP exam length)
 - **Bonus Practice Tests** built from each student's weak topics, with brand-new questions
 - A **report** after every review and test, a **My report** page for each course, and a saved list of **flagged questions**
 - **Fun extras:** XP levels (Econ Rookie → Invisible Hand), 28 badges, Ms. Mack hot takes, a unicorn stable to collect and dress up, a Daily Econ Drop with a streak counter, a stock ticker and an Econ News ticker
@@ -25,7 +25,7 @@ No question appears in more than one section.
 | Escape the Cartel | the Unit 4 (Micro) Test is passed |
 | Boss battle and escape room | that unit's Test is passed |
 | Smackdown, Speedrun, Vocab, Daily Drop | Always open |
-| Course Final | all 6 Unit Tests in that course are passed |
+| Course Final | every topic practice in all 6 units is passed |
 
 "Passed" means 70% or better. You can change that, and the number of questions per review, test and final,
 in the **SETTINGS** block near the top of `index.html` (open it on GitHub and click the pencil to edit).
@@ -97,7 +97,7 @@ calculations and AP-style questions). Students take notes in their notebooks and
 complete a lesson. Lessons are always open and sit at the top of each unit under **Lessons**.
 
 - Every AP Micro topic has a lesson: 36 lessons, 1.1 to 6.5.
-- Each unit also has an FRQ Workshop (files `lessons/micro-N-99.js`, switched on by `frq` in the settings). It walks through one original AP-style free-response question part by part. It is tracked in the same Lessons tabs, as lesson N.99, and earns XP like a lesson.
+- Each unit also has three FRQ Workshops, like the 3 FRQs on the AP exam (one 10-point question and two 5-point questions per unit). They use the same format as the Macro site's Unit 3 sequel FRQ: every part has an answer box, a "Show full-credit answer" button with the point-by-point answer (and the model graph), and self-score buttons. "Save my FRQ score" (after all parts are checked) marks the workshop done, earns 40 XP the first time, and sends the score to the gradebook. The FRQs live in the sealed content (`courses[].frqs`). Workshop 1 still counts toward unlocking the unit test.
 - Lessons earn XP: 5 for each exercise finished and 40 for finishing a lesson, each paid once. Three badges (Bookworm, Unit Wizard, Lesson Legend) unlock the headphones, magic wand and sparkles in the unicorn stable. To change the amounts, edit `LESSON_XP` in `index.html`.
 - Students pick up where they left off, on any device (it's saved with the rest of their progress).
 - The list of topics with lessons is the `lessons` line in the **SETTINGS** block of `index.html`.
