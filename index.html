@@ -16,7 +16,7 @@
    topicsInOrder      true = each topic opens only after the one before it
    reviewQuestions    questions in a Unit Review (each unit has its own 12)
    testQuestions      questions in a Unit Test (each unit has its own 15)
-   finalQuestions     questions in a Course Final (each course has its own 30)
+   finalQuestions     questions in a Course Final (Micro has its own 60, like the AP exam)
    testSecondTry      true = tests also give a second try (like practice)
    bonusQuestions     most questions in a targeted Bonus Practice Test
    sheetUrl           Google Sheet web app URL for the gradebook, synced progress and leaderboard (see README)
@@ -25,14 +25,14 @@
    alwaysOpen         kinds of activity that are never locked, e.g. ['lab'] for the Power Labs
    testNeeds          extra activities a student must finish before a unit test unlocks (on top of the unit review),
                       e.g. { 'micro-4': ['micro-4-frq','lab-u4lab'] } for the FRQ Workshop and the Unit 4 Power Lab
-   frq                units that have an FRQ Workshop (files lessons/micro-N-99.js), always open
+   frq                units that have FRQ Workshops (lessons/micro-N-99.js, plus Micro Workshops 2 and 3 in micro-N-98.js / micro-N-97.js), always open
    ===================================================================== */
 window.SETTINGS = {
   passPercent: 70,
   topicsInOrder: false,
   reviewQuestions: 12,
   testQuestions: 15,
-  finalQuestions: 30,
+  finalQuestions: 60,
   testSecondTry: false,
   bonusQuestions: 15,
   alwaysOpen: ['lab'],
@@ -384,7 +384,8 @@ function index(){
     u.course=c.id;
     u.topics.forEach((t,i)=>{ if(((S.lessons||{})[c.id]||[]).includes(t.id)) ACTS.push({kind:'lesson',id:`${c.id}-${t.id}-lesson`,key:`${c.id}-${t.id}`,course:c.id,unit:u,topic:t,title:`${t.id} ${t.t}: Lesson`,icon:'📖'}); });
     u.topics.forEach((t,i)=>{ const a={kind:'topic',id:`${c.id}-${t.id}`,course:c.id,unit:u,topic:t,idx:i,title:`${t.id} ${t.t}`,icon:'✏️'}; ACTS.push(a); });
-    if(((S.frq||{})[c.id]||[]).includes(u.n)) ACTS.push({kind:'frq',id:`${c.id}-${u.n}-frq`,key:`${c.id}-${u.n}.99`,course:c.id,unit:u,title:`Unit ${u.n} FRQ Workshop`,icon:'✍️'});
+    if(((S.frq||{})[c.id]||[]).includes(u.n)){ ACTS.push({kind:'frq',id:`${c.id}-${u.n}-frq`,key:`${c.id}-${u.n}.99`,course:c.id,unit:u,title:`Unit ${u.n} FRQ Workshop`,icon:'✍️'});
+      if(c.id==='micro') [[2,98],[3,97]].forEach(([k,n])=>ACTS.push({kind:'frq',id:`${c.id}-${u.n}-frq${k}`,key:`${c.id}-${u.n}.${n}`,course:c.id,unit:u,title:`Unit ${u.n} FRQ Workshop ${k}`,icon:'✍️'})); }
     ACTS.push({kind:'review',id:`${c.id}-${u.n}-review`,course:c.id,unit:u,title:`Unit ${u.n} Review`,icon:'🧩'});
     ACTS.push({kind:'test',id:`${c.id}-${u.n}-test`,course:c.id,unit:u,title:`Unit ${u.n} Test`,icon:'🏁'});
     if(u.boss) ACTS.push({kind:'boss',id:`${c.id}-${u.n}-boss`,course:c.id,unit:u,title:`Boss Battle: ${u.boss.name}`,icon:u.boss.emoji});
@@ -410,7 +411,7 @@ function lockReason(a){
     return need.length?`Also finish ${need.map(id=>BYID[id].title).join(' and ')} to unlock`:null; }
   if(a.kind==='boss'||a.kind==='escape'){ return done(`${a.course}-${a.unit.n}-test`)?null:`Pass the Unit ${a.unit.n} Test to unlock`; }
   if(a.kind==='lab'){ const after=a.lab.after||`${a.course}-${a.unit.n}-review`; const b=BYID[after]; return done(after)?null:`Pass ${b?b.title:'the review'} to unlock`; }
-  if(a.kind==='final'){ const tests=ACTS.filter(x=>x.kind==='test'&&x.course===a.course); const left=tests.filter(x=>!done(x.id)); return left.length?`Pass all ${tests.length} unit tests to unlock (${left.length} to go)`:null; }
+  if(a.kind==='final'){ const tops=ACTS.filter(x=>x.kind==='topic'&&x.course===a.course); const left=tops.filter(x=>!done(x.id)); return left.length?`Finish all ${tops.length} topic practices in every unit to unlock (${left.length} to go)`:null; }
   return null;
 }
 const unlocked=a=>!lockReason(a);
