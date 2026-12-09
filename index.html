@@ -347,7 +347,7 @@ async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await 
 /* ================= sound, cheers, unicorns ================= */
 const SAEED_ON=/Macro/.test(document.title||''), WIN=['You cooked!','Locked in!','No cap, that one slapped!','Ate and left no crumbs!','That answer was bussin’!','Main character energy!'].concat(SAEED_ON?['Saeed would be so proud!','Saeed says: that’s how it’s done!','Even Saeed is taking notes!']:[]), LOSE_S=['Not yet, but you’ve got this!','So close! Try again.','Mistakes help your brain grow.','Good effort! Keep going.','Every economist misses some. You’re learning!','Shake it off. The next one is yours!','Lock in. You can do this!'].concat(SAEED_ON?['Saeed believes in you!','Saeed says: you’ve got this!','Keep going! Saeed is cheering for you.']:[]), LOSE_R=['Nope!','You’re cooked.','Uh oh.','So mid.','Gotta lock in.','That’s a little delulu.','It’s giving… wrong answer.','Not it. Touch grass and retry.','0 points.','Foolishness.','What?','I have so many questions.','How dare you?'], LOSE=LOSE_S.concat(LOSE_R);
 let lastLine={};
-function line(ok){ const L=ok?WIN:((LOSE.n=(LOSE.n||0)+1)%2?LOSE_S:LOSE_R); let x; do{ x=L[Math.floor(Math.random()*L.length)]; }while(L.length>1&&x===lastLine[ok]); lastLine[ok]=x; return x; }
+function line(ok){ const L=ok?WIN:(SAEED_ON?LOSE_S:((LOSE.n=(LOSE.n||0)+1)%2?LOSE_S:LOSE_R)); let x; do{ x=L[Math.floor(Math.random()*L.length)]; }while(L.length>1&&x===lastLine[ok]); lastLine[ok]=x; return x; }
 const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
   function ac(){ if(!ctx){const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; ctx=new C();} if(ctx.state==='suspended') ctx.resume(); return ctx; }
   function tone(f,t0,dur,type='sine',vol=.16,f2){ const c=ac(); if(!c) return; const t=c.currentTime+t0; const o=c.createOscillator(),g=c.createGain(); o.type=type; o.frequency.setValueAtTime(f,t); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+dur); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.015); g.gain.exponentialRampToValueAtTime(.0001,t+dur); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+dur+.05); }
@@ -364,7 +364,7 @@ const SFX=(()=>{ let ctx=null,on=LS.getItem('apecon-sound')!=='off';
 })();
 let cheerT=null;
 function cheer(ok,txt){ let c=$('#cheer'); if(!c){ c=h('<div id="cheer" class="cheer" role="status" aria-live="polite"></div>'); document.body.append(c); }
-  c.className='cheer '+(ok?'yes':'nope'); c.innerHTML=ok?'🦄 '+esc(txt||'You cooked!')+' 🔥':'🎺 '+esc(txt||'Uh oh…'); void c.offsetWidth; c.classList.add('show'); clearTimeout(cheerT); cheerT=setTimeout(()=>c.classList.remove('show'),ok?1500:1700); }
+  c.className='cheer '+(ok?'yes':'nope'); c.innerHTML=ok?'🦄 '+esc(txt||'You cooked!')+' 🔥':(SAEED_ON?'💪 ':'🎺 ')+esc(txt||'Not yet, but you’ve got this!'); void c.offsetWidth; c.classList.add('show'); clearTimeout(cheerT); cheerT=setTimeout(()=>c.classList.remove('show'),ok?1500:1700); }
 function party(){ if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const cols=['#f2b705','#1d7f55','#3f7fd6','#c8364a','#6a48c2','#ff7ac8'];
   for(let i=0;i<50;i++){ const d=document.createElement('div'); d.className='confetti'; d.style.left=Math.random()*100+'vw'; d.style.background=cols[i%cols.length]; d.style.animationDelay=Math.random()*.5+'s'; d.style.animationDuration=1.4+Math.random()*1.2+'s'; document.body.append(d); setTimeout(()=>d.remove(),3400); }
@@ -929,7 +929,7 @@ function vocabRun(app,cid,unit){
 const SMKEY='apecon-smack';
 const SMACK={ lives:3, seconds:90, base:100, speedBonus:50 };
 const smackBest=()=>{ try{ return JSON.parse(LS.getItem(SMKEY)||'{}'); }catch(e){ return {}; } };
-const smackRank=s=>s>=3000?['👑🦄','Econ Smackdown Champion']:s>=2000?['🔥','You cooked!']:s>=1200?['🔒','Locked in']:s>=500?['💪','Warming up']:['😬','So mid. Run it back!'];
+const smackRank=s=>s>=3000?['👑🦄','Econ Smackdown Champion']:s>=2000?['🔥','You cooked!']:s>=1200?['🔒','Locked in']:s>=500?['💪','Warming up']:(/Macro/.test(document.title)?['🌱','Just getting started. Keep going!']:['😬','So mid. Run it back!']);
 function weekSmack(cid){ const w=(S.weeklySmack||{})[cid]; if(!w||!w.units||!w.units.length) return null; const d=dayKey(); if((w.from&&d<w.from)||(w.to&&d>w.to)) return null; return Object.assign({label:'Unit'+(w.units.length>1?'s ':' ')+w.units.join(' & ')},w); }
 function smackPage(app,cid,unitArg){
   const c=DATA.courses.find(x=>x.id===cid); if(!c) return home(app);
