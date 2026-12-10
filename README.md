@@ -10,7 +10,7 @@ A password-protected study site for AP Microeconomics (Blocks 2, 4, 5 and 7). AP
 - **Vocab & Key Concepts** with graded repetition: each term climbs 5 levels (pick the definition → name the term → spot it in an example → type it → type it from an example). Misses drop a level and come back first.
 - **Boss battles** for all 12 units, **escape rooms** for every unit, and a **Graph Speedrun** for each course
 - **Econ Smackdown for each course: a 90-second quick-fire game with 3 hearts, combos, speed bonuses and saved high scores (126 questions of its own, always open)
-- Ms. Mack's Unit 1, Unit 2 and Unit 4 (Micro) Power Labs, the Macro Unit 4 Power Lab, the Monopoly Power Lab and the Escape the Cartel escape room as unlockable bonus labs
+- Ms. Mack's Unit 1, Unit 2 and Unit 4 (Micro) Power Labs, the Macro Unit 4 Power Lab, the Monopoly Power Lab, the Monopolistic Competition Power Lab, the Run a Firm: CEO Challenge game and the Escape the Cartel escape room as bonus labs
 
 No question appears in more than one section.
 
