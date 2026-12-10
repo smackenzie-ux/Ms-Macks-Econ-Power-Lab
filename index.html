@@ -1350,5 +1350,81 @@ window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||
 })();
 </script>
 <script src="donow.js?v=dn1209"></script>
+<!-- ================= 4-function calculator (floating, always available) ================= -->
+<style>
+#mcalcBtn{-webkit-tap-highlight-color:transparent;position:fixed;right:16px;bottom:16px;z-index:97;width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;background:#14213d;color:#fff;font-size:24px;border:2px solid var(--accent,#f2b705);line-height:52px;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+#mcalcBtn:hover{transform:scale(1.06)} #mcalcBtn[aria-expanded="true"]{opacity:.85}
+#mcalc{position:fixed;right:16px;bottom:78px;z-index:98;width:236px;background:var(--surface,#fff);color:var(--ink,#14213d);border:1.5px solid var(--line,#d6d3e6);border-radius:16px;box-shadow:0 14px 40px rgba(0,0,0,.3);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+#mcalc[hidden]{display:none}
+#mcalc .mc-head{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 4px 12px;cursor:move;font-weight:700;font-size:13px;color:var(--muted,#6b6880)}
+#mcalc .mc-head button{border:0;background:none;font-size:18px;cursor:pointer;color:inherit;padding:0 4px}
+#mcalc .mc-disp{margin:0 10px 8px;padding:6px 10px;border-radius:10px;background:#14213d;color:#fff;text-align:right}
+#mcalc .mc-expr{min-height:16px;font-size:12px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mcalc .mc-val{font-size:26px;font-weight:600;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+#mcalc .mc-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 10px 10px}
+#mcalc .mc-keys button{height:42px;border-radius:10px;border:1px solid var(--line,#d6d3e6);background:var(--surface-2,#f6f8fb);color:inherit;font-size:18px;font-weight:600;cursor:pointer}
+#mcalc .mc-keys button:active{transform:scale(.95)}
+#mcalc .mc-keys .op{background:var(--accent-soft,#fff2c2);color:var(--accent-ink,#7a5a00)} #mcalc .mc-keys .op.on{background:var(--accent,#f2b705);color:#14213d}
+#mcalc .mc-keys .eq{background:var(--accent,#f2b705);color:#14213d;border-color:var(--accent,#f2b705)}
+#mcalc .mc-keys .fn{color:#c0392b}
+@media(max-width:700px){body.lessonmode #mcalcBtn{bottom:90px} body.lessonmode #mcalc{bottom:152px}}
+@media print{#mcalcBtn,#mcalc{display:none!important}}
+</style>
+<button id="mcalcBtn" type="button" title="Calculator" aria-label="Open calculator" aria-expanded="false" aria-controls="mcalc">🧮</button>
+<div id="mcalc" role="dialog" aria-label="Calculator" hidden tabindex="-1">
+  <div class="mc-head"><span>Calculator</span><button type="button" class="mc-x" aria-label="Close calculator">×</button></div>
+  <div class="mc-disp" aria-live="polite"><div class="mc-expr"></div><div class="mc-val">0</div></div>
+  <div class="mc-keys">
+    <button data-k="C" class="fn">C</button><button data-k="Backspace" aria-label="Backspace">⌫</button><button data-k="%">%</button><button data-k="/" class="op" aria-label="divide">÷</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="*" class="op" aria-label="times">×</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="-" class="op" aria-label="minus">−</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="+" class="op" aria-label="plus">+</button>
+    <button data-k="neg" aria-label="change sign">±</button><button data-k="0">0</button><button data-k=".">.</button><button data-k="=" class="eq">=</button>
+  </div>
+</div>
+<script>
+(function(){
+  const btn=document.getElementById('mcalcBtn'), box=document.getElementById('mcalc');
+  const valEl=box.querySelector('.mc-val'), exprEl=box.querySelector('.mc-expr');
+  const SYM={'+':'+','-':'−','*':'×','/':'÷'};
+  let cur='0', acc=null, op=null, fresh=true, err=false;
+  const tidy=n=>{ if(!isFinite(n)) return NaN; const r=parseFloat(n.toPrecision(12)); return Object.is(r,-0)?0:r; };
+  const fmt=s=>{ if(s==='Error') return s; const [i,d]=s.split('.'); const neg=i.startsWith('-'); const ii=(neg?i.slice(1):i).replace(/\B(?=(\d{3})+(?!\d))/g,','); return (neg?'-':'')+ii+(d!==undefined?'.'+d:''); };
+  const show=s=>{ let t=String(s); if(t!=='Error'&&!/e/.test(t)&&t.replace(/[-.]/g,'').length>12){ t=String(parseFloat(Number(t).toPrecision(10))); } return t; };
+  const calc=(a,o,b)=>tidy(o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:b===0?NaN:a/b);
+  function render(){ valEl.textContent=fmt(cur); exprEl.textContent=acc!==null&&op?fmt(String(acc))+' '+SYM[op]:'';
+    box.querySelectorAll('.op').forEach(b=>b.classList.toggle('on',!!op&&fresh&&b.dataset.k===op)); }
+  function setRes(n){ if(isNaN(n)){ cur='Error'; err=true; acc=null; op=null; } else cur=show(n); fresh=true; }
+  function press(k){
+    if(err&&k!=='C'){ cur='0'; err=false; fresh=true; }
+    if(/^\d$/.test(k)){ if(fresh){ cur=k; fresh=false; } else if(cur.replace(/[-.]/g,'').length<12) cur=cur==='0'?k:cur==='-0'?'-'+k:cur+k; }
+    else if(k==='.'){ if(fresh){ cur='0.'; fresh=false; } else if(!cur.includes('.')) cur+='.'; }
+    else if(k==='C'){ cur='0'; acc=null; op=null; fresh=true; err=false; }
+    else if(k==='Backspace'){ if(!fresh){ cur=cur.slice(0,-1); if(cur===''||cur==='-') { cur='0'; fresh=true; } } }
+    else if(k==='neg'){ if(cur!=='0') cur=cur.startsWith('-')?cur.slice(1):'-'+cur; }
+    else if(k==='%'){ const v=parseFloat(cur); setRes(acc!==null&&(op==='+'||op==='-')?tidy(acc*v/100):tidy(v/100)); }
+    else if(SYM[k]){ const v=parseFloat(cur); if(acc!==null&&op&&!fresh){ const r=calc(acc,op,v); setRes(r); if(err){ render(); return; } acc=r; } else if(acc===null||!op||!fresh) acc=v; op=k; fresh=true; }
+    else if(k==='='){ if(acc!==null&&op){ const r=calc(acc,op,parseFloat(cur)); acc=null; op=null; setRes(r); } }
+    render();
+  }
+  box.querySelector('.mc-keys').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ press(b.dataset.k); box.focus({preventScroll:true}); } });
+  function open(v){ box.hidden=!v; btn.setAttribute('aria-expanded',String(v)); btn.setAttribute('aria-label',v?'Close calculator':'Open calculator'); if(v){ keepIn(); box.focus({preventScroll:true}); } }
+  btn.addEventListener('click',()=>open(box.hidden));
+  box.querySelector('.mc-x').addEventListener('click',()=>{ open(false); btn.focus(); });
+  // Keyboard works only while the calculator itself has focus, so it never interferes with typing answers.
+  box.addEventListener('keydown',e=>{ if(e.target.closest('.mc-head button')) return; let k=e.key;
+    if(k==='Enter') k='='; if(k==='Escape'){ open(false); btn.focus(); e.preventDefault(); return; } if(k==='Delete'||k==='c'||k==='C') k='C'; if(k==='x'||k==='X') k='*'; if(k===',') k='.';
+    if(/^[\d.+\-*\/%=]$/.test(k)||k==='C'||k==='Backspace'){ e.preventDefault(); e.stopPropagation(); press(k); } });
+  // Drag by the title bar (mouse or touch).
+  const head=box.querySelector('.mc-head'); let drag=null;
+  head.addEventListener('pointerdown',e=>{ if(e.target.closest('button')) return; const r=box.getBoundingClientRect(); drag={dx:e.clientX-r.left,dy:e.clientY-r.top}; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointermove',e=>{ if(!drag) return; place(e.clientX-drag.dx,e.clientY-drag.dy); });
+  head.addEventListener('pointerup',()=>{ drag=null; });
+  function place(x,y){ const w=box.offsetWidth,h=box.offsetHeight; x=Math.max(4,Math.min(innerWidth-w-4,x)); y=Math.max(4,Math.min(innerHeight-h-4,y)); box.style.left=x+'px'; box.style.top=y+'px'; box.style.right='auto'; box.style.bottom='auto'; }
+  function keepIn(){ if(box.style.left){ const r=box.getBoundingClientRect(); place(r.left,r.top); } }
+  addEventListener('resize',()=>{ if(!box.hidden) keepIn(); });
+  render();
+})();
+</script>
 </body>
 </html>
