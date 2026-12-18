@@ -48,7 +48,7 @@
 .xm-av{position:relative; display:inline-block; flex:none; line-height:0}
 .gate .xm-av{align-self:center; margin:0 auto}
 .gate .xm-av img{margin:0 !important}
-.xm-av .xm-hat{width:74%; height:auto; left:-4%; top:-38%; transform:rotate(-16deg)}
+.xm-av .xm-hat{width:62%; height:auto; left:19%; top:-27%; transform:rotate(-8deg)}
 .xm-hat{position:absolute; pointer-events:none; overflow:visible}
 .xm-uni{position:relative; display:inline-block}
 .xm-uni .xm-hat{width:.78em; height:.62em; left:.14em; top:-.36em; transform:rotate(-14deg)}
