@@ -317,9 +317,9 @@ async function tryPassword(pw){
   return null;
 }
 async function useMaster(raw){ MASTER=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']); }
-function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src+'?v='+encodeURIComponent(window.LOCK.v); s.onload=res; s.onerror=()=>rej(new Error('Could not load '+src)); document.head.append(s); }); }
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src+(src.includes('?')?'&':'?')+'v='+encodeURIComponent(window.LOCK.v); s.onload=res; s.onerror=()=>rej(new Error('Could not load '+src)); document.head.append(s); }); }
 async function decryptText(box){ const bytes=await openBox(MASTER,box); return new TextDecoder().decode(bytes); }
-async function loadContent(){ if(!window.ENC_CONTENT) await loadScript('content.js'); DATA=JSON.parse(await decryptText(window.ENC_CONTENT)); index(); }
+async function loadContent(){ if(!window.ENC_CONTENT) await loadScript('content.js?v=dn1228'); DATA=JSON.parse(await decryptText(window.ENC_CONTENT)); index(); }
 
 const KEYSTORE='apecon-key';
 function saveKey(raw,teacher,remember){ const v=JSON.stringify({v:window.LOCK.v,k:b64e(raw),t:teacher}); SS.setItem(KEYSTORE,v); if(remember) LS.setItem(KEYSTORE,v); }
@@ -1350,7 +1350,7 @@ window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||
   gate(STALE?'The class password has changed. Enter the new one from Ms. Mack.':'');
 })();
 </script>
-<script src="donow.js?v=dn1209"></script>
+<script src="donow.js?v=dn1228"></script>
 <!-- ================= 4-function calculator (floating, always available) ================= -->
 <style>
 #mcalcBtn{-webkit-tap-highlight-color:transparent;position:fixed;right:16px;bottom:16px;z-index:97;width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;background:#14213d;color:#fff;font-size:24px;border:2px solid var(--accent,#f2b705);line-height:52px;box-shadow:0 6px 18px rgba(0,0,0,.28)}
