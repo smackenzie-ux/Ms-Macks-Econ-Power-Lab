@@ -5,6 +5,9 @@
    Points: 10 per first-try answer, 5 per second try, +20 for finishing, +0-20 game bonus,
    +10 on time (before the next Do Now drops), +2 per on-time streak day (max +10).
    Make-ups (late) earn half points. Replays are practice only.
+   Days marked `arch` were taught before the game launched: they are extra catch-up games, so they never count as missed or break a streak.
+   Prizes: when a Do Now closes, the top 10 on-time scores in EACH class win that day's skin (`skin` on the day),
+   and the top 10 of all classes combined win the sparkling Econ Star skin. The Google Sheet script decides who won.
    Uses the site's helpers (h, esc, G, saveG, gainXP, noteAnswer, award, SFX, cheer, line, graph, table, ...).
    ===================================================================== */
 (function(){
@@ -78,6 +81,24 @@ table.dn-mtx th.rw{text-align:right}
 .dn-res{text-align:center} .dn-res .pts{font-family:var(--display); font-size:64px; font-weight:800; color:var(--micro); line-height:1}
 .dn-break{margin:12px auto; border-collapse:collapse; min-width:280px} .dn-break td{padding:5px 10px; border-bottom:1px solid var(--line); text-align:left} .dn-break td:last-child{text-align:right; font-family:var(--mono); font-weight:700}
 .dn-focus{display:flex; justify-content:space-between; gap:8px; padding:6px 12px; background:var(--accent-soft); color:var(--accent-ink); font-size:13px; font-weight:700} .dn-focus.bad{background:var(--bad-soft); color:var(--bad)}
+.dn-rv{display:inline-block; background:var(--accent-soft); color:var(--accent-ink); font-size:13px; font-weight:700; border-radius:999px; padding:2px 10px; align-self:flex-start}
+/* avatars and skins */
+.av{--s:44px; position:relative; display:inline-block; width:var(--s); height:var(--s); flex:none; vertical-align:middle}
+.av .face{position:absolute; inset:0; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:calc(var(--s)*.56); line-height:1; border:calc(var(--s)*.07) solid #9fb0c7; background:#eef3fa}
+.av .ex{position:absolute; right:calc(var(--s)*-.1); top:calc(var(--s)*-.14); font-size:calc(var(--s)*.4); line-height:1; filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+.av.star .face{border-color:transparent; background:radial-gradient(circle at 35% 30%,#fffbe6,#ffd84d 55%,#e09a00) padding-box, conic-gradient(#fff3b0,#f2b705,#ff7ac8,#8fd3ff,#fff3b0) border-box; box-shadow:0 0 calc(var(--s)*.28) rgba(242,183,5,.85); animation:avglow 2.4s ease-in-out infinite}
+.av .sp{position:absolute; width:calc(var(--s)*.26); height:calc(var(--s)*.26); background:#fff; clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%); animation:avtw 1.8s ease-in-out infinite; filter:drop-shadow(0 0 2px #f2b705)}
+.av .sp:nth-of-type(2){left:-6%; top:8%} .av .sp:nth-of-type(3){right:-8%; bottom:12%; animation-delay:.6s} .av .sp:nth-of-type(4){left:12%; bottom:-8%; animation-delay:1.1s} .av .sp:nth-of-type(5){right:14%; top:-10%; animation-delay:.3s}
+@keyframes avtw{0%,100%{transform:scale(.2) rotate(0); opacity:.2}50%{transform:scale(1.15) rotate(45deg); opacity:1}}
+@keyframes avglow{50%{box-shadow:0 0 calc(var(--s)*.5) rgba(255,122,200,.8)}}
+@media (prefers-reduced-motion:reduce){ .av .sp,.av.star .face{animation:none} }
+.av-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:8px; margin-top:8px}
+.av-pick{display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 6px 8px; font-size:13px; line-height:1.2; font-weight:700; text-align:center; color:inherit; border:2px solid var(--line); border-radius:14px; background:var(--surface-2); cursor:pointer}
+.av-pick.on{border-color:#f2b705; background:var(--accent-soft)} .av-pick:disabled{cursor:default; opacity:.6} .av-pick:disabled .av{filter:grayscale(.7)}
+.dn-me{display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:14px} .dn-me .tx{flex:1; min-width:220px}
+.dn-win{margin-top:12px; border:2.5px solid #f2b705; display:flex; gap:16px; align-items:center; flex-wrap:wrap}
+.dn-lb td .av{margin-right:8px} .dn-lb tr.cut td{border-bottom:2.5px dashed #f2b705}
+.dn-unit{margin-top:10px} .dn-unit summary{cursor:pointer; font-weight:700; padding:8px 0}
 .dn-timer{height:8px; background:rgba(255,255,255,.15)} .dn-timer i{display:block; height:100%; background:#f2b705; width:100%}
 /* scenes */
 .sc-cafe{position:relative; height:300px; background:linear-gradient(#bfe3ff,#e8f5ff 55%,#c8a27a 55%,#b08660)}
@@ -150,14 +171,62 @@ const current=()=>{ const r=released(); return r[r.length-1]||null; };
 const nextDay=d=>D().days.find(x=>x.d>d);
 const ST=()=>{ G.dn=G.dn||{days:{},games:{}}; return G.dn; };
 const rec=d=>ST().days[d];
-const isOnTime=d=>{ const n=nextDay(d); return !n||today()<n.d; };   // on time until the next Do Now drops
-function streakNow(){ const r=released(); let s=0; for(let i=r.length-1;i>=0;i--){ const x=rec(r[i].d); if(x&&x.onTime) s++; else if(i===r.length-1&&!x) continue; else break; } return s; }
+const isOnTime=d=>{ const n=nextDay(d), x=dayOf(d); if(x&&x.arch) return false; return !n||today()<n.d; };   // on time until the next Do Now drops
+function streakNow(){ const r=released().filter(x=>!x.arch); let s=0; for(let i=r.length-1;i>=0;i--){ const x=rec(r[i].d); if(x&&x.onTime) s++; else if(i===r.length-1&&!x) continue; else break; } return s; }
 const total=()=>Object.values(ST().days).reduce((m,x)=>m+(x.pts||0),0);
 const me=()=>student()||{};
 const myCls=()=>(me().cls||'BLOCK 2').toUpperCase();
 const pretty=c=>String(c).replace(/^BLOCK/i,'Block');
 const showName=()=>{ const p=player(); if(p&&p.nick) return p.nick; const n=(me().name||'You').split(' '); return n[0]+(n[1]?' '+n[1][0]+'.':''); };
 function pop(el,txt,bad){ if(!el) return; const p=h(`<div class="dn-pop ${bad?'bad':''}">${esc(txt)}</div>`); el.style.position=el.style.position||'relative'; el.append(p); setTimeout(()=>p.remove(),1700); }
+
+/* ---------- avatars and skins ---------- */
+const AVATARS=[['camel','🐪','Camel'],['falcon','🦅','Falcon'],['fox','🦊','Fox'],['lion','🦁','Lion'],['panda','🐼','Panda'],['tiger','🐯','Tiger'],['octopus','🐙','Octopus'],['unicorn','🦄','Unicorn'],['frog','🐸','Frog'],['penguin','🐧','Penguin'],['koala','🐨','Koala'],['dolphin','🐬','Dolphin'],['owl','🦉','Owl'],['robot','🤖','Robot'],['cat','🐱','Cat'],['dog','🐶','Dog']];
+// id: [name, background, ring color, extra]. One per live Do Now, so every win is a new skin.
+const SKINS={
+  gold:['Gold Reserve','linear-gradient(135deg,#fff1b8,#f2b705)','#b98a00','👑'], skyline:['Dubai Skyline','linear-gradient(#ffb37a,#ff7ac8 55%,#14213d 56%)','#14213d','🏙️'],
+  galaxy:['Galaxy Brain','radial-gradient(circle at 30% 30%,#ff7ac8,#6a48c2 45%,#0b1030)','#ad92ff','🪐'], ocean:['Deep Blue','linear-gradient(#bfe9ff,#3f7fd6 60%,#14213d)','#3f7fd6','🌊'],
+  lava:['Hot Market','radial-gradient(circle at 50% 80%,#ffe066,#ff6a3d 50%,#8c1c13)','#8c1c13','🔥'], ice:['Price Freeze','linear-gradient(135deg,#ffffff,#a9e4ff)','#6fc3ee','❄️'],
+  money:['Cash Flow','repeating-linear-gradient(45deg,#c9f2d8 0 6px,#4fbf85 6px 12px)','#1c7a4b','💵'], neon:['Neon Night','radial-gradient(circle,#2b0a4d,#0d0221)','#39ff9e','⚡'],
+  desert:['Desert Dune','linear-gradient(#ffe3a8 50%,#d99a4e 51%)','#a8682a','🌴'], sakura:['Spring Shift','linear-gradient(135deg,#ffe3f0,#ff9ec8)','#e0619a','🌸'],
+  shades:['Cool Cartel','linear-gradient(135deg,#d9dee8,#5b6880)','#14213d','🕶️'], diamond:['Diamond Water','linear-gradient(135deg,#e8fbff,#9ee7ff 40%,#ffffff 60%,#7fd0f5)','#3aa5d1','💎'],
+  candy:['Sugar Rush','repeating-linear-gradient(60deg,#ffd3ea 0 7px,#ffffff 7px 14px)','#ff5fae','🍭'], jungle:['Rainforest','linear-gradient(135deg,#b9f0a8,#2f8f4e)','#1d5c31','🌿'],
+  rocket:['To the Moon','linear-gradient(#0b1030,#3f3b8f)','#c5cbe0','🚀'], lantern:['Moonlit Lantern','radial-gradient(circle at 50% 60%,#ffe08a,#3b2a78 60%)','#f2b705','🏮'],
+  arcade:['Arcade Mode','repeating-conic-gradient(#ff7ac8 0 25%,#6fa8ff 0 50%) 0 0/16px 16px','#6a48c2','🕹️'], royal:['Royal Purple','linear-gradient(135deg,#d9c8ff,#6a48c2)','#f2b705','⚜️'],
+  storm:['Supply Shock','linear-gradient(#8a97ad,#3b4861)','#ffd84d','🌩️'], rainbow:['Full Spectrum','linear-gradient(#ff8a8a,#ffd97a,#a4ec9b,#8fd0ff,#c7a4ff)','#ffffff','🌈'],
+  champ:['Mock Exam Champ','linear-gradient(135deg,#c8f7e0,#1fa36b)','#f2b705','🏆'] };
+const STAR='Econ Star';
+const AV=()=>{ G.av=G.av||{id:'',skin:'',won:{}}; G.av.won=G.av.won||{}; return G.av; };   // won: {date:{c:place in class, a:place in all classes}} (0 = outside the top 10)
+const avStr=()=>AV().id?`${AV().id}:${AV().skin||''}`:'';
+const skinOf=d=>{ const x=dayOf(d); return x&&x.skin&&SKINS[x.skin]||null; };
+const hasSkin=k=>!k||TEACHER||(k==='star'?Object.values(AV().won).some(w=>w.a):!!(AV().won[k]&&AV().won[k].c));
+const starCount=()=>Object.values(AV().won).filter(w=>w.a).length;
+// text is "animal:skin". Anything unknown falls back to a plain avatar, so odd text from the sheet can't reach the page.
+function avatar(txt,size){ const [id,sk]=String(txt||'').split(':'); const a=AVATARS.find(x=>x[0]===id); const star=sk==='star', k=star?null:skinOf(sk); const label=a?`${a[2]} avatar${star?`, ${STAR} skin`:k?`, ${k[0]} skin`:''}`:'No avatar yet';
+  return `<span class="av ${star?'star':''}" style="--s:${size||44}px" role="img" aria-label="${esc(label)}"><span class="face" ${k?`style="background:${k[1]};border-color:${k[2]}"`:''}>${a?a[1]:'👤'}</span>${star?'<i class="sp"></i><i class="sp"></i><i class="sp"></i><i class="sp"></i>':k?`<span class="ex">${k[3]}</span>`:''}</span>`; }
+let avBusy=false;
+async function sendAvatar(){ const stu=student(), v=avStr(); if(!v||!stu||!SHEET()||TEACHER||avBusy||AV().sent===v) return; avBusy=true;
+  try{ const j=await sheetPost({action:'avatar',cls:stu.cls,name:stu.name,pin:stu.pin,av:v}); if(j.ok){ AV().sent=v; saveG(); } }catch(e){} avBusy=false; if(AV().sent&&AV().sent!==avStr()) sendAvatar(); }
+/* ask the sheet who won, once for each finished Do Now that has closed. Returns the new wins. */
+async function settle(){ const stu=student(); if(!stu||!SHEET()||TEACHER) return []; const A=AV();
+  const wait=released().filter(d=>!d.arch&&rec(d.d)&&rec(d.d).onTime&&!isOnTime(d.d)&&!A.won[d.d]).map(d=>d.d); if(!wait.length) return [];
+  try{ const j=await sheetPost({action:'dnrank',cls:stu.cls,name:stu.name,pin:stu.pin}); if(!j.ok||!j.ranks) return []; const had=starCount();
+    const got=wait.filter(d=>j.ranks[d]); got.forEach(d=>{ A.won[d]={c:Number(j.ranks[d].c)||0,a:Number(j.ranks[d].a)||0}; }); if(got.length) saveG();
+    const wins=got.filter(d=>A.won[d].c||A.won[d].a); wins.firstStar=!had&&starCount()>0; return wins; }catch(e){ return []; } }
+/* the avatar and skin chooser. first=true: the student hasn't picked one yet, so nothing else shows until they do. */
+function picker(first,onDone){ const A=AV(); let id=A.id, skin=A.skin||'';
+  const c=h(`<div class="card stack" style="margin-top:12px"><div class="row" style="gap:16px"><span class="pv"></span><div><h2>${first?'Choose your avatar':'My avatar and skins'}</h2><div class="small">${first?'Everyone needs an avatar for the Do Now leaderboard. You can change it any time.':'Pick an avatar, then a skin you have won.'}</div></div></div>
+    <b>Avatar</b><div class="av-grid a"></div>${first?'':'<b>Skins</b><div class="small">Finish in the top 10 of your class on a Do Now to win that day’s skin. Finish in the top 10 of all classes combined to win Econ Star.</div><div class="av-grid s"></div>'}
+    <div class="row"><button class="btn gold sv" type="button">${first?'This is me →':'Save'}</button></div></div>`);
+  const btn=(on,html,name,dis)=>h(`<button class="av-pick ${on?'on':''}" type="button" aria-pressed="${!!on}" ${dis?'disabled':''}>${html}<span>${name}</span></button>`);
+  const draw=()=>{ $('.pv',c).innerHTML=avatar(`${id}:${skin}`,84); $('.sv',c).disabled=!id;
+    const a=$('.a',c); a.innerHTML=''; AVATARS.forEach(x=>{ const b=btn(x[0]===id,avatar(x[0]+':',48),esc(x[2])); b.onclick=()=>{ id=x[0]; SFX.play('tick'); draw(); }; a.append(b); });
+    const s=$('.s',c); if(!s) return; s.innerHTML=''; const show=id||'fox';
+    [['','No skin'],['star',STAR+(starCount()>1?` ×${starCount()}`:'')]].concat(D().days.filter(d=>d.skin&&SKINS[d.skin]).map(d=>[d.d,SKINS[d.skin][0],d])).forEach(([k,nm,d])=>{ const ok=hasSkin(k);
+      const b=btn(k===skin,avatar(`${show}:${k}`,48),`${ok?'':'🔒 '}${esc(nm)}${d?`<br><span class="small" style="font-weight:400">${fmtP(d)}</span>`:k?'<br><span class="small" style="font-weight:400">Top 10, all classes</span>':''}`,!ok); b.onclick=()=>{ skin=k; SFX.play('tick'); draw(); }; s.append(b); }); };
+  draw(); $('.sv',c).onclick=()=>{ A.id=id; A.skin=skin; saveG(); SFX.play('unlock'); sendAvatar(); onDone(); }; return c; }
+const prize=day=>{ const k=!day.arch&&SKINS[day.skin]; return k?`🎁 Top 10 in each class win the <b>${esc(k[0])}</b> skin ${k[3]}. Top 10 of all classes combined win the sparkling <b>${STAR}</b> skin ✨`:''; };
+
 const BOTS=['Marginal Marv','Elastic Ellie','Cartel Carl','Invisible Hank','Oligopoly Ollie','Monopoly Moe','Subsidy Sue'];
 
 /* ---------- badges (added to the site's badge list, so they show on the My level page) ---------- */
@@ -321,6 +390,7 @@ const ORDER=['cafe','tower','race','team','vault','fish','factory','surgeon','ma
 function ask(box,it,i,n,o){ return new Promise(done=>{
   box.innerHTML=''; const T0=Date.now(); let tries=0, ms=null;
   box.append(h(`<div class="row" style="justify-content:space-between"><span class="small">Question ${i+1} of ${n}</span><span class="small tries">${it.k==='match'?'':'Try 1 of 2'}</span></div>`));
+  if(it.rv) box.append(h(`<span class="dn-rv">🔁 ${esc(it.rv)}</span>`));
   const finish=(res,fbHtml,ok)=>{ const fb=h(`<div class="fb ${ok?'ok':'no'}">${fbHtml}</div>`); box.append(fb); o.onResult(res);
     const nx=h(`<div class="row"><button class="btn gold" type="button">${i<n-1?'Next →':'Finish →'}</button></div>`); nx.firstChild.onclick=()=>done(res); box.append(nx); nx.firstChild.focus({preventScroll:true}); };
   if(it.k==='match'){ box.append(h(`<div class="qtext">${it.q}</div>`)); const tiles=shuffle(it.pairs.flatMap((p,k)=>[{k,t:p[0],term:1},{k,t:p[1]}])); const g=h(`<div class="dn-tiles"></div>`); box.append(g); let sel=null, left=it.pairs.length, pen=0;
@@ -364,14 +434,14 @@ async function play(app,day){
   const gm=GAMES[day.game]; const prior=rec(day.d); const practice=!!prior; const onTime=isOnTime(day.d);
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/donow">← Do Now</a><span class="small">${fmtP(day)} · ${esc(day.topic)}</span></div>`));
   const intro=h(`<div class="card dn-intro" style="margin-top:12px"><span class="e">${gm.icon}</span><div class="stack" style="gap:6px"><h2>${esc(gm.name)}</h2><div>${esc(gm.how)}</div>
-    <div class="small">${day.items.length} questions (about 12–15 minutes) · Submit each answer · miss it and you get a second try · click <b>Next</b> when you’re ready.</div>
-    <div class="small">${practice?'🔁 You already finished this Do Now, so this replay is practice (no new points).':onTime?'⏰ On time! Finish before the next Do Now drops for the on-time and streak bonus.':'🩹 Make-up: you can still finish this one for half points.'}</div>
+    <div class="small">${day.items.length} questions (about 15 minutes) · Submit each answer · miss it and you get a second try · click <b>Next</b> when you’re ready.</div>
+    <div class="small">${practice?'🔁 You already finished this Do Now, so this replay is practice (no new points).':onTime?'⏰ On time! Finish before the next Do Now drops for the on-time and streak bonus.':'🩹 Make-up: you can still finish this one for half points on the leaderboard. Skins are only for on-time finishes.'}</div>${!practice&&onTime&&prize(day)?`<div class="small">${prize(day)}</div>`:''}
     <div class="small" style="color:var(--bad);font-weight:700">👀 Stay on this tab! Ms. Mack can see every time you leave, and each switch costs 5 points.</div><div class="row"><button class="btn gold" type="button">Start ▶</button></div></div></div>`); app.append(intro);
   await new Promise(r=>intro.querySelector('.btn.gold').onclick=r); intro.remove(); SFX.play('pop');
   const s={streak:0,n:day.items.length,k:6/day.items.length}; gm.init(s);
   const lay=h(`<div class="dn-play"><div class="dn-scene"><div class="hud"></div><div class="dn-focus"></div><div class="body"></div></div><div class="dn-q"></div></div>`); app.append(lay);
   const scEl=$('.dn-scene',lay), qEl=$('.dn-q',lay);
-  const draw=()=>{ $('.hud',scEl).innerHTML=gm.hud(s); $('.body',scEl).innerHTML=gm.scene(s); }; 
+  const draw=()=>{ $('.hud',scEl).innerHTML=avatar(avStr(),34)+gm.hud(s); $('.body',scEl).innerHTML=gm.scene(s); }; 
   // tab-switch watch: every time the page is hidden during a Do Now counts as a switch (−5 points)
   const F={n:0,secs:0,at:0}; const fb=$('.dn-focus',scEl);
   const focusBar=()=>{ fb.className='dn-focus'+(F.n?' bad':''); fb.innerHTML=`<span>👀 Stay on this tab</span><span>Tab switches: ${F.n}${F.n&&!practice?` (−${5*F.n} pts)`:''}</span>`; };
@@ -393,10 +463,11 @@ async function play(app,day){
     logResult({course:'micro',unit:'Do Now',id:'donow-'+day.d,title:`Do Now ${day.d}`,kind:'donow',pct:Math.round(100*(r1+r2*.5)/n),points:sc.pts,total:n});
     const stu=student(); if(stu&&SHEET()&&!TEACHER){ const p=player(); sheetPost({action:'donow',cls:stu.cls,name:stu.name,pin:stu.pin,date:day.d,game:day.game,pts:sc.pts,right:r1+r2,n,late:!onTime,leaves:F.n,nick:p&&p.nick||''},true).catch(()=>{}); } }
   if(r1>=n-1) party();
-  app.append(h(`<div class="card dn-res" style="margin-top:14px"><div style="font-size:54px">${gm.icon}</div><h2>${practice?'Practice round done!':'Do Now complete!'}</h2><p>${esc(end.line)}</p>${end.extra||''}
+  app.append(h(`<div class="card dn-res" style="margin-top:14px"><div>${avatar(avStr(),84)}</div><h2>${practice?'Practice round done!':'Do Now complete!'}</h2><p>${esc(end.line)}</p>${end.extra||''}
     <div class="pts">${practice?r1+r2:sc.pts}</div><div class="small">${practice?`right out of ${n} (practice, no new points)`:'Do Now points'}</div>
     ${practice?'':`<table class="dn-break">${sc.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${r[1]>0?'+':''}${r[1]}</td></tr>`).join('')}<tr><td><b>Total</b></td><td>${sc.pts}</td></tr></table>`}
     <div class="small">${r1} right on the first try · ${r2} on the second try · ${n-r1-r2} missed${F.n?` · 👀 left the tab ${F.n}× (${F.secs} s away)`:' · 👀 never left the tab'}</div>
+    ${!practice&&onTime&&prize(day)?`<p class="small">${prize(day)}<br>Winners are announced here when the next Do Now opens${nextDay(day.d)?` on ${fmtD(nextDay(day.d).d,1)}`:''}.</p>`:''}
     <div class="row" style="justify-content:center;margin-top:12px"><a class="btn gold" href="#/donow">See my Do Now page and leaderboard →</a><a class="btn ghost" href="#/donow/review/${day.d}">Review answers</a></div></div>`));
 }
 
@@ -406,25 +477,29 @@ function review(app,day){ const r=rec(day.d);
   app.append(h(`<div class="card" style="margin-top:12px"><h2>${GAMES[day.game].icon} ${fmtP(day)}: ${esc(day.topic)}</h2>${day.obj?`<div class="small">🎯 ${esc(day.obj)}</div>`:''}<div class="small">${r?`You earned ${r.pts} points · ${r.r1} first try, ${r.r2} second try${r.onTime?' · on time':' · make-up'}`:'You haven’t played this one yet.'}</div></div>`));
   day.items.forEach((it,k)=>{ const s=r&&r.res?r.res[k]:null; const mark=s===1?'✅':s===2?'🟡':s===0?'❌':'•';
     let ans=''; if(it.k==='match') ans=it.pairs.map(p=>`<b>${esc(p[0])}</b>: ${esc(p[1])}`).join('<br>'); else if(it.k==='zone') ans=`Area ${esc(it.g.areas[it.a].l)}`; else if(it.k==='cell') ans=esc(it.tb.r[it.a[0]][it.a[1]+1])+` (${esc(it.tb.r[it.a[0]][0])}, ${esc(it.tb.h[it.a[1]+1])})`; else if(it.o) ans=it.o[0]; else ans=esc(`${it.pre||''}${fmt(it.a)}${it.unit?' '+it.unit:''}`);
-    app.append(h(`<div class="card stack" style="margin-top:10px"><div class="small">${mark} Question ${k+1}</div>${it.g?graph(it.g):''}${it.tb?`<div style="overflow-x:auto">${table(it.tb)}</div>`:''}<div class="qtext">${it.q}</div><div class="fb ok"><b class="t">Answer</b>${ans}${it.w?`<div style="margin-top:6px">${it.w}</div>`:''}</div></div>`)); });
+    app.append(h(`<div class="card stack" style="margin-top:10px"><div class="small">${mark} Question ${k+1}${it.rv?` · 🔁 ${esc(it.rv)}`:''}</div>${it.g?graph(it.g):''}${it.tb?`<div style="overflow-x:auto">${table(it.tb)}</div>`:''}<div class="qtext">${it.q}</div><div class="fb ok"><b class="t">Answer</b>${ans}${it.w?`<div style="margin-top:6px">${it.w}</div>`:''}</div></div>`)); });
 }
 
 /* ---------- leaderboard (Google Sheet), with sample data in teacher preview ---------- */
 const SAMPLE_SW=[['Zaid H.','BLOCK 4',9,412,3],['Ethan W.','BLOCK 5',7,198,1],['Karim B.','BLOCK 4',5,96,2],['Sofia R.','BLOCK 2',4,61,0],['Rayan T.','BLOCK 5',2,25,1],['Mia P.','BLOCK 2',1,8,0]].map(r=>({nick:r[0],cls:r[1],n:r[2],secs:r[3],today:r[4]}));
-const SAMPLE={rows:[['Aisha K.','BLOCK 4',412,5],['Omar S.','BLOCK 2',398,5],['Lena M.','BLOCK 7',377,5],['Rayan T.','BLOCK 5',361,4],['Mia P.','BLOCK 2',344,5],['Zaid H.','BLOCK 4',330,4],['Noor A.','BLOCK 7',302,4],['Ethan W.','BLOCK 5',287,4],['Sofia R.','BLOCK 2',265,3],['Karim B.','BLOCK 4',241,3]].map(r=>({nick:r[0],cls:r[1],pts:r[2],days:r[3]})),
+const SAMPLE={rows:[['Aisha K.','BLOCK 4',412,5,'falcon:star'],['Omar S.','BLOCK 2',398,5,'camel:2026-12-09'],['Lena M.','BLOCK 7',377,5,'unicorn:2027-01-06'],['Rayan T.','BLOCK 5',361,4,'robot:2027-01-04'],['Mia P.','BLOCK 2',344,5,'cat:star'],['Zaid H.','BLOCK 4',330,4,'tiger:'],['Noor A.','BLOCK 7',302,4,'owl:2027-01-11'],['Ethan W.','BLOCK 5',287,4,'frog:'],['Sofia R.','BLOCK 2',265,3,'panda:'],['Karim B.','BLOCK 4',241,3,'lion:']].map(r=>({nick:r[0],cls:r[1],pts:r[2],days:r[3],av:r[4]})),
   teams:[{cls:'BLOCK 4',pts:5210,avg:208},{cls:'BLOCK 2',pts:4980,avg:199},{cls:'BLOCK 7',pts:4655,avg:194},{cls:'BLOCK 5',pts:4320,avg:180}]};
-async function board(scope){ if(!SHEET()) return null; try{ const r=await fetch(`${SHEET()}?action=dntop&cls=${encodeURIComponent(scope==='mine'?myCls():'ALL')}`); const j=await r.json(); if(j.ok&&j.rows) return j; }catch(e){} return null; }
-function lbCard(){ const c=h(`<div class="card"><div class="row" style="justify-content:space-between"><b style="font-family:var(--display);font-size:20px">🏆 Do Now leaderboard</b><span class="row"><button class="btn gold sm" data-s="mine" type="button">My class</button><button class="btn ghost sm" data-s="all" type="button">All classes</button><button class="btn ghost sm" data-s="team" type="button">Block vs Block</button></span></div><div class="lbx" style="margin-top:8px"><div class="small">Loading…</div></div><div class="small" style="margin-top:6px">Season points from every Do Now. Names show your leaderboard nickname, or your first name and last initial.</div></div>`);
+async function board(scope,date){ if(!SHEET()) return null; try{ const r=await fetch(`${SHEET()}?action=dntop&cls=${encodeURIComponent(scope==='mine'?myCls():'ALL')}${date?`&date=${date}`:''}`); const j=await r.json(); if(j.ok&&j.rows) return j; }catch(e){} return null; }
+function lbCard(){ const c=h(`<div class="card"><div class="row" style="justify-content:space-between"><b style="font-family:var(--display);font-size:20px">🏆 Do Now leaderboard</b><span class="row"><button class="btn gold sm" data-s="mine" type="button">My class</button><button class="btn ghost sm" data-s="all" type="button">All classes</button><button class="btn ghost sm" data-s="team" type="button">Block vs Block</button></span></div><div class="row when" style="margin-top:8px"><button class="btn gold sm" data-w="day" type="button">This Do Now</button><button class="btn ghost sm" data-w="season" type="button">Season</button></div><div class="lbx" style="margin-top:8px"><div class="small">Loading…</div></div><div class="small" style="margin-top:6px">“This Do Now” counts on-time scores only and decides the skins. “Season” adds up every Do Now. Names show your leaderboard nickname, or your first name and last initial.</div></div>`);
   const box=$('.lbx',c);
-  const load=async sc=>{ box.innerHTML='<div class="small">Loading…</div>'; let j=await board(sc==='team'?'all':sc), sample=false;
+  const cur=current(); let scope='mine', when=cur&&!cur.arch?'day':'season', turn=0;
+  const load=async()=>{ const sc=scope, mine=++turn; $('.when',c).hidden=sc==='team'||!cur||cur.arch; const date=sc!=='team'&&when==='day'?cur.d:''; box.innerHTML='<div class="small">Loading…</div>'; let j=await board(sc==='team'?'all':sc,date), sample=false; if(mine!==turn) return;
+    if(j&&date&&j.date!==date) j=null;   // the class script is older than this page
     if(!j){ if(!TEACHER){ box.innerHTML='<p class="small">The Do Now leaderboard turns on when Ms. Mack updates the gradebook. Your points are saved and will show up.</p>'; return; } j=SAMPLE; sample=true; }
     const meNick=showName();
     if(sc==='team'){ const mx=Math.max(1,...j.teams.map(t=>t.pts)); box.innerHTML=j.teams.map((t,k)=>`<div class="dn-team ${t.cls===myCls()?'mine':''}"><b>${['🥇','🥈','🥉'][k]||''} ${esc(pretty(t.cls))}</b><span class="bar"><i style="width:${Math.round(100*t.pts/mx)}%"></i></span><span class="small">${t.pts.toLocaleString()} pts<br>${t.avg} avg</span></div>`).join('')+`<div class="small">Team score = every student’s Do Now points. Average per student keeps it fair for smaller blocks.</div>`; }
-    else { const rows=(sc==='mine'&&sample?j.rows.filter(r=>r.cls===myCls()):j.rows).slice(0,15);
-      box.innerHTML=rows.length?`<table class="dn-lb"><tr><th>#</th><th>Name</th><th>Class</th><th style="text-align:right">Points</th></tr>${rows.map((x,k)=>`<tr class="${x.nick===meNick&&x.cls===myCls()?'mine':''}"><td>${['🥇','🥈','🥉'][k]||k+1}</td><td>${esc(x.nick)}</td><td>${esc(pretty(x.cls))}</td><td class="n">${Number(x.pts).toLocaleString()}</td></tr>`).join('')}</table>`:'<p class="small">No Do Now points yet. Be the first!</p>'; }
+    else { const rows=(sc==='mine'&&sample?j.rows.filter(r=>r.cls===myCls()):j.rows).slice(0,15); let last=null, pl=0; const place=rows.map((x,k)=>{ if(x.pts!==last){ last=x.pts; pl=k+1; } return pl; }); const cut=date?place.filter(p=>p<=10).length:0; const k0=date&&SKINS[cur.skin];
+      const prizeLine=!k0?'':`<div class="small" style="margin-bottom:6px">🎁 ${fmtP(cur)} · ${sc==='mine'?`Top 10 win the <b>${esc(k0[0])}</b> skin ${k0[3]}`:`Top 10 win the sparkling <b>${STAR}</b> skin ✨`} when this Do Now closes.</div>`;
+      box.innerHTML=prizeLine+(rows.length?`<table class="dn-lb"><tr><th>#</th><th>Name</th><th>Class</th><th style="text-align:right">Points</th></tr>${rows.map((x,k)=>`<tr class="${x.nick===meNick&&x.cls===myCls()?'mine':''} ${k+1===cut&&rows.length>cut?'cut':''}"><td>${['🥇','🥈','🥉'][place[k]-1]||place[k]}</td><td>${avatar(x.av,34)}${esc(x.nick)}</td><td>${esc(pretty(x.cls))}</td><td class="n">${Number(x.pts).toLocaleString()}</td></tr>`).join('')}</table>`:'<p class="small">No points here yet. Be the first!</p>'); }
     if(sample) box.insertAdjacentHTML('afterbegin','<div class="small" style="margin-bottom:6px">👩‍🏫 Preview: sample names. Students see real scores from your gradebook.</div>'); };
-  c.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ c.querySelectorAll('[data-s]').forEach(x=>x.className='btn ghost sm'); b.className='btn gold sm'; load(b.dataset.s); });
-  load('mine'); return c; }
+  const pick=(attr,set)=>c.querySelectorAll(`[${attr}]`).forEach(b=>b.onclick=()=>{ c.querySelectorAll(`[${attr}]`).forEach(x=>x.className='btn ghost sm'); b.className='btn gold sm'; set(b); load(); });
+  pick('data-s',b=>{ scope=b.dataset.s; }); pick('data-w',b=>{ when=b.dataset.w; });
+  load(); return c; }
 
 function swCard(){ const c=h(`<div class="card" style="margin-top:14px;border-color:var(--bad)"><div class="row" style="justify-content:space-between"><b style="font-family:var(--display);font-size:20px">👀 Tab-switch report <span class="small">(teacher only)</span></b><span class="row"><button class="btn gold sm" data-s="today" type="button">Today</button><button class="btn ghost sm" data-s="season" type="button">Season</button></span></div><div class="swx" style="margin-top:8px"><div class="small">Loading…</div></div><div class="small" style="margin-top:6px">Counts every time a student leaves the Do Now tab (another tab, app or window). Each switch costs them 5 points. It refreshes every 20 seconds. Full log: the “Tab switches” tab in your gradebook.</div></div>`);
   const box=$('.swx',c); let scope='today';
@@ -437,7 +512,11 @@ function swCard(){ const c=h(`<div class="card" style="margin-top:14px;border-co
 /* ---------- Do Now home page ---------- */
 function page(app,sub,arg){
   if(!DATA.donow){ app.append(h('<div class="card">Do Now isn’t set up yet.</div>')); return; }
-  if(sub==='play'&&dayOf(arg)){ const d=dayOf(arg); if(d.d>today()&&!TEACHER) return location.hash='#/donow'; return play(app,d); }
+  sendAvatar();
+  if(!AV().id&&!TEACHER){ app.append(picker(true,()=>route())); return; }   // every student picks an avatar first
+  if(sub==='avatar'){ app.append(h(`<div class="row"><a class="btn ghost sm" href="#/donow">← Do Now</a></div>`)); app.append(picker(false,()=>{ location.hash='#/donow'; })); return; }
+  if(sub==='play'&&dayOf(arg)){ const d=dayOf(arg); if(d.d<=today()||TEACHER) return play(app,d);
+    app.append(h(`<div class="card stack" style="margin-top:12px;text-align:center"><div style="font-size:54px">⏰</div><h2>This Do Now opens ${fmtD(d.d,1)}</h2><p>${GAMES[d.game].icon} ${esc(GAMES[d.game].name)} · ${esc(d.topic)}</p><div class="row" style="justify-content:center"><a class="btn gold" href="#/donow">Play the latest Do Now →</a></div></div>`)); return; }
   if(sub==='review'&&dayOf(arg)) return review(app,dayOf(arg));
   const t=today(), cur=current(), nx=nextDay(t), all=D().days;
   const top=h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a></div>`); app.append(top);
@@ -445,25 +524,32 @@ function page(app,sub,arg){
     sel.querySelector('select').onchange=e=>{ if(e.target.value) SS.setItem('dn-today',e.target.value); else SS.removeItem('dn-today'); route(); }; top.append(sel); }
   // hero: the newest Do Now is the most visible thing on the page
   if(!cur){ const first=all[0]; const days=Math.ceil((new Date(first.d+'T00:00:00')-new Date(t+'T00:00:00'))/864e5);
-    app.append(h(`<div class="dn-hero" style="margin-top:12px"><span class="gi">⏳</span><span class="kick">☀️ Daily Do Now</span><h2>Do Nows start ${fmtD(first.d,1)}</h2><p>${days} day${days===1?'':'s'} to go. Every class you’ll start with a new 8–10 minute review game that practices your homework notes and gets you ready for that day’s objective. Earn points, badges and bragging rights for your block.</p><p class="small" style="color:#fff">First up: ${GAMES[first.game].icon} ${esc(GAMES[first.game].name)} · ${esc(first.topic)}</p></div>`)); }
+    app.append(h(`<div class="dn-hero" style="margin-top:12px"><span class="gi">⏳</span><span class="kick">☀️ Daily Do Now</span><h2>Do Nows start ${fmtD(first.d,1)}</h2><p>${days} day${days===1?'':'s'} to go. Every class you’ll start with a new 15-minute game that practices your homework notes, reviews earlier units and gets you ready for that day’s objective. Earn points, badges and bragging rights for your block.</p><p class="small" style="color:#fff">First up: ${GAMES[first.game].icon} ${esc(GAMES[first.game].name)} · ${esc(first.topic)}</p></div>`)); }
   else { const r=rec(cur.d), g=GAMES[cur.game], isToday=cur.d===t;
     app.append(h(`<div class="dn-hero" style="margin-top:12px"><span class="gi">${g.icon}</span><span class="kick">☀️ ${isToday||cur.d2===t?'Today’s Do Now':'Latest Do Now'} · ${fmtP(cur)}</span><h2>${esc(g.name)}</h2><p><b>${esc(cur.topic)}</b></p>${cur.obj?`<p>🎯 <b>Today’s objective:</b> ${esc(cur.obj)}</p>`:''}${cur.hw?`<p>📝 <b>Practice for your homework notes:</b> ${esc(cur.hw)}</p>`:''}
-      <div class="row">${r?`<span class="done">✅ Done · ${r.pts} points</span><a class="btn ghost" href="#/donow/review/${cur.d}">Review answers</a><a class="btn ghost" href="#/donow/play/${cur.d}">🔁 Replay for practice</a>`:`<a class="btn gold" href="#/donow/play/${cur.d}">Play now ▶</a><span class="small" style="color:#fff">${cur.items.length} questions · about 12–15 minutes</span>`}</div>
+      <div class="row">${r?`<span class="done">✅ Done · ${r.pts} points</span><a class="btn ghost" href="#/donow/review/${cur.d}">Review answers</a><a class="btn ghost" href="#/donow/play/${cur.d}">🔁 Replay for practice</a>`:`<a class="btn gold" href="#/donow/play/${cur.d}">Play now ▶</a><span class="small" style="color:#fff">${cur.items.length} questions · about 15 minutes</span>`}</div>${!r&&isOnTime(cur.d)&&prize(cur)?`<p class="small" style="color:#fff;margin-top:10px">${prize(cur)}</p>`:''}
       ${nx?`<p class="small" style="color:#fff;margin-top:10px">Next Do Now: ${fmtP(nx)} · ${GAMES[nx.game].icon} ${esc(GAMES[nx.game].name)}</p>`:''}</div>`)); }
+  // avatar, and any skins won since the last visit
+  const meC=h(`<div class="card dn-me"><span class="p"></span><div class="tx"><b style="font-family:var(--display);font-size:20px">${esc(showName())}</b><div class="small k"></div></div><a class="btn ghost sm" href="#/donow/avatar">Change avatar or skin</a></div>`);
+  const drawMe=()=>{ const skins=Object.keys(AV().won).filter(d=>AV().won[d].c).length; $('.p',meC).innerHTML=avatar(avStr(),72); $('.k',meC).textContent=`${skins} skin${skins===1?'':'s'} won${starCount()?` · ✨ ${STAR} ${starCount()} time${starCount()===1?'':'s'}`:''}`; }; drawMe(); app.append(meC);
+  settle().then(wins=>{ if(!wins.length||!meC.isConnected) return; drawMe(); party(); SFX.play('unlock');
+    wins.forEach(d=>{ const w=AV().won[d], k=skinOf(d), wear=w.a?'star':d; const c=h(`<div class="card dn-win">${avatar(`${AV().id}:${wear}`,84)}<div style="flex:1;min-width:220px"><h3>${w.a?`✨ You’re an ${STAR}!`:'🎉 You won a new skin!'}</h3><div>${fmtP(dayOf(d))} Do Now: ${w.c?`#${w.c} in ${esc(pretty(myCls()))}${k?`, so the <b>${esc(k[0])}</b> skin is yours`:''}.`:''}${w.a?` #${w.a} of all classes combined, so you can wear the sparkling ${STAR} skin.`:''}</div></div><button class="btn gold" type="button">Wear it</button></div>`);
+      c.querySelector('button').onclick=e=>{ AV().skin=wear; saveG(); sendAvatar(); drawMe(); e.target.textContent='Looking good!'; e.target.disabled=true; }; meC.before(c); }); });
   // my stats
-  const rel=released(), doneN=rel.filter(d=>rec(d.d)).length, missed=rel.filter(d=>!rec(d.d)&&d!==cur).length;
+  const rel=released().filter(d=>!d.arch), doneN=rel.filter(d=>rec(d.d)).length, missed=rel.filter(d=>!rec(d.d)&&d!==cur).length;
   app.append(h(`<div class="dn-stats"><div class="dn-stat"><div class="n">${total().toLocaleString()}</div><div class="l">Do Now points this season</div></div><div class="dn-stat"><div class="n">🔥 ${streakNow()}</div><div class="l">On-time streak</div></div><div class="dn-stat"><div class="n">${doneN} / ${rel.length}</div><div class="l">Do Nows finished</div></div><div class="dn-stat"><div class="n">${DN_BADGES.filter(b=>G.badges[b[0]]).length} / ${DN_BADGES.length}</div><div class="l">Do Now badges</div></div></div>`));
   if(missed) app.append(h(`<div class="tipbox" style="margin-top:12px"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> You have ${missed} missed Do Now${missed===1?'':'s'}. Make-ups still earn half points, so scroll down and grab them.</div></div>`));
   const cols=h(`<div class="dn-cols"></div>`); cols.append(lbCard());
   cols.append(h(`<div class="card"><b style="font-family:var(--display);font-size:20px">🎖️ Do Now badges</b><div class="dn-badges">${DN_BADGES.map(b=>`<div class="dn-bdg ${G.badges[b[0]]?'on':''}" title="${esc(b[3])}"><span class="e">${b[1]}</span>${esc(b[2])}</div>`).join('')}</div><div class="small" style="margin-top:8px">How points work: 10 per first-try answer, 5 per second try, +20 for finishing, up to +20 game bonus, +10 on time, +2 per streak day (max +10). Make-ups earn half. Points also count as XP for your level.</div></div>`));
   app.append(cols);
   if(TEACHER) app.append(swCard());
-  // history: every Do Now, newest first; future ones locked
-  const hist=h(`<div style="margin-top:18px"><h3>📅 My Do Nows</h3><div class="dn-days"></div></div>`); const grid=$('.dn-days',hist);
-  [...all].reverse().forEach(d=>{ const r=rec(d.d), g=GAMES[d.game], fut=d.d>t, isCur=cur&&d.d===cur.d;
-    const st=fut?'🔒 Opens '+fmtD(d.d):r?`✅ ${r.pts} pts · ${r.r1+r.r2}/${r.n} right${r.onTime?'':' (make-up)'}`:isCur?'⭐ Play now':'🩹 Missed · make up for ½ points';
-    const href=fut&&!TEACHER?'':r?`#/donow/review/${d.d}`:`#/donow/play/${d.d}`;
-    grid.append(h(`<a class="dn-day ${fut?'lock':r?'done':isCur?'today':'miss'}" ${href?`href="${href}"`:'aria-disabled="true"'}><span class="small">${fmtP(d)}</span><span class="e">${g.icon}</span><b>${esc(g.name)}</b><span class="small">${esc(d.topic)}</span><span class="st">${st}</span></a>`)); });
+  // every Do Now, grouped by unit; future ones locked
+  const hist=h(`<div style="margin-top:18px"><h3>📅 My Do Nows</h3></div>`); const UN={mock:'Mock exam review'}; const units=[...new Set(all.map(d=>d.u))]; const openU=cur?cur.u:units[0];
+  units.forEach(u=>{ const ds=all.filter(d=>d.u===u), old=ds.every(d=>d.arch); const box=h(`<details class="dn-unit" ${u===openU?'open':''}><summary>${esc(UN[u]||'Unit '+u)} <span class="small">${ds.filter(d=>rec(d.d)).length} of ${ds.length} finished${old?' · extra practice, half points':''}</span></summary><div class="dn-days"></div></details>`); const grid=$('.dn-days',box);
+    ds.forEach(d=>{ const r=rec(d.d), g=GAMES[d.game], fut=d.d>t, isCur=cur&&d.d===cur.d;
+      const st=fut?'🔒 Opens '+fmtD(d.d):r?`✅ ${r.pts} pts · ${r.r1+r.r2}/${r.n} right${r.onTime?'':' (make-up)'}`:isCur?'⭐ Play now':d.arch?'▶ Play for ½ points':'🩹 Missed · make up for ½ points';
+      const href=fut&&!TEACHER?'':r?`#/donow/review/${d.d}`:`#/donow/play/${d.d}`;
+      grid.append(h(`<a class="dn-day ${fut?'lock':r?'done':isCur?'today':d.arch?'':'miss'}" ${href?`href="${href}"`:'aria-disabled="true"'}><span class="small">${fmtP(d)}</span><span class="e">${g.icon}</span><b>${esc(g.name)}</b><span class="small">${esc(d.topic)}</span><span class="st">${st}</span></a>`)); }); hist.append(box); });
   app.append(hist);
   app.append(h(`<div class="card" style="margin-top:18px"><b>🎮 Game rotation</b> <span class="small">10 games take turns, so each game comes back only every few weeks.</span><div class="dn-games">${ORDER.map(k=>`<div class="dn-game ${ST().games[k]?'on':''}"><span class="e">${GAMES[k].icon}</span><span><b>${esc(GAMES[k].name)}</b><br><span class="small">${ST().games[k]?`Played ${ST().games[k]}×`:'Not yet'}</span></span></div>`).join('')}</div></div>`));
 }
@@ -472,6 +558,7 @@ function page(app,sub,arg){
 function banner(){ if(!DATA.donow) return h('<span hidden></span>'); const cur=current(), t=today();
   if(!cur){ const f=D().days[0]; return h(`<a class="dn-banner" href="#/donow"><span class="ic">☀️</span><span><b>Daily Do Now starts ${fmtD(f.d,1)}</b><span class="small" style="color:#fff">A new review game every class. Points, badges and a leaderboard.</span></span><span class="go">Sneak peek →</span></a>`); }
   const r=rec(cur.d), g=GAMES[cur.game];
+  if(!AV().id&&!TEACHER) return h(`<a class="dn-banner" href="#/donow"><span class="ic">🦊</span><span><b>Choose your avatar</b><span class="small" style="color:#fff">Pick one, then play the latest Do Now. The top 10 in each class win a new skin.</span></span><span class="go">Choose →</span></a>`);
   return h(`<a class="dn-banner" href="#/donow${r?'':'/play/'+cur.d}"><span class="ic">${g.icon}</span><span><b>${cur.d===t||cur.d2===t?'Today’s':'Latest'} Do Now: ${esc(g.name)}</b><span class="small" style="color:#fff">${fmtP(cur)} · ${esc(cur.topic)}${r?` · ✅ ${r.pts} points`:''}</span></span><span class="go">${r?'My Do Nows →':'Play now ▶'}</span></a>`); }
 
 window.DN={page,banner,GAMES,ORDER};

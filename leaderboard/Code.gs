@@ -11,7 +11,7 @@
  * TABS it creates and fills:
  *  Gradebook   one row per student, best % for every activity they have finished (sort/filter freely)
  *  Results     every finished activity: time, student, class, course, unit, activity, score, points, topics missed
- *  Students    sign-ins, last seen, and a reset-PIN column you can clear
+ *  Students    sign-ins, last seen, a reset-PIN column you can clear, and each student's Do Now avatar
  *  Progress    each student's saved progress (used to sync devices; don't edit)
  *  Scores      Smackdown leaderboard entries
  *  Lessons BLOCK 2 (one tab per class)  who opened each interactive lesson, and a ✓ for every exercise they tried
@@ -79,6 +79,8 @@ function doPost(e) {
     if (d.action === 'lesson') { lesson_(c, st.name, d); return json_({ ok: true }); }
     if (d.action === 'donow') return json_(donow_(c, st.name, d));
     if (d.action === 'leave') return json_(leave_(c, st.name, d));
+    if (d.action === 'dnrank') return json_({ ok: true, ranks: dnranks_(c, st.name) });
+    if (d.action === 'avatar') return json_(avatar_(c, st, d));
     return json_({ ok: false, error: 'action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
   finally { try { lock.releaseLock(); } catch (e2) {} }
@@ -194,8 +196,53 @@ function leave_(c, n, d) {
   tab_('Tab switches', SW_HEAD).appendRow([new Date(), "'" + String(d.date || '').slice(0, 10), c, n, secs]);
   return { ok: true };
 }
+/* Prizes. For every Do Now this student finished on time: their place in their own class (c) and in all classes combined (a).
+   0 means outside the top 10. Ties share a place. Make-ups never count. Only the student's own places are sent back. */
+const DN_TOP = 10;
+function dnranks_(c, n) {
+  const me = key_(c, n), days = {}, out = {};
+  tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1).forEach(r => {
+    if (r[9] === 'yes' || !(Number(r[6]) > 0)) return;
+    const d = dnDate_(r[1]); (days[d] = days[d] || []).push({ k: key_(r[2], String(r[3])), cls: r[2], pts: Number(r[6]) });
+  });
+  Object.keys(days).forEach(d => {
+    const mine = days[d].filter(x => x.k === me)[0]; if (!mine) return;
+    const above = days[d].filter(x => x.pts > mine.pts);
+    const inClass = above.filter(x => x.cls === mine.cls).length + 1, all = above.length + 1;
+    out[d] = { c: inClass <= DN_TOP ? inClass : 0, a: all <= DN_TOP ? all : 0 };
+  });
+  return out;
+}
+/* Avatars. Saved as "animal:skin" in an Avatar column on the Students tab. The skin is the date of the Do Now that was won,
+   or "star" for Econ Star, so the script can check that the student really earned it. */
+function avatarCol_(sh) {
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]; let col = head.indexOf('Avatar') + 1;
+  if (!col) { col = Math.max(6, head.length + 1); sh.getRange(1, col).setValue('Avatar').setFontWeight('bold'); }
+  return col;
+}
+function avatar_(c, st, d) {
+  const m = /^([a-z]{2,12}):(star|\d{4}-\d{2}-\d{2})?$/.exec(String(d.av || '')); if (!m) return { ok: false, error: 'avatar' };
+  let skin = m[2] || '';
+  if (skin) {
+    const ranks = dnranks_(c, st.name);
+    const won = skin === 'star' ? Object.keys(ranks).some(k => ranks[k].a) : !!(ranks[skin] && ranks[skin].c);
+    if (!won) skin = '';
+  }
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Students');
+  sh.getRange(st.row, avatarCol_(sh)).setValue(m[1] + ':' + skin);
+  return { ok: true, av: m[1] + ':' + skin };
+}
+function avatars_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Students'), out = {}; if (!sh) return out;
+  const rows = sh.getDataRange().getValues(), col = rows[0].indexOf('Avatar'); if (col < 0) return out;
+  rows.slice(1).forEach(r => { if (r[col]) out[key_(r[0], String(r[1]))] = String(r[col]); });
+  return out;
+}
+/* Leaderboard. With date=yyyy-mm-dd: that one Do Now, on-time scores only (the list that decides the skins). Without it: season totals. */
 function dntop_(p) {
-  const cls = cls_(p.cls || 'ALL'); const rows = tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : '';
+  const cls = cls_(p.cls || 'ALL'); let rows = tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1);
+  if (date) rows = rows.filter(r => dnDate_(r[1]) === date && r[9] !== 'yes');
   const kids = {}, teams = {};
   rows.forEach(r => { const k = key_(r[2], String(r[3])); const parts = String(r[3]).split(' ');
     const who = kids[k] = kids[k] || { cls: r[2], nick: r[4] || (parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '')), pts: 0, days: 0 };
@@ -204,8 +251,9 @@ function dntop_(p) {
   tab_('Tab switches', SW_HEAD).getDataRange().getValues().slice(1).forEach(r => { const k = key_(r[2], String(r[3])); const parts = String(r[3]).split(' ');
     const x = sw[k] = sw[k] || { cls: r[2], nick: (kids[k] && kids[k].nick) || (parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '')), n: 0, secs: 0, today: 0 };
     x.n++; x.secs += Number(r[4]) || 0; if (r[0] instanceof Date && Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') === today) x.today++; });
+  const avs = avatars_(); Object.keys(kids).forEach(k => { kids[k].av = avs[k] || ''; });
   Object.values(kids).forEach(k => { const t = teams[k.cls] = teams[k.cls] || { cls: k.cls, pts: 0, n: 0 }; t.pts += k.pts; t.n++; });
-  return { ok: true, rows: Object.values(kids).filter(k => cls === 'ALL' || k.cls === cls).sort((a, b) => b.pts - a.pts).slice(0, 25),
+  return { ok: true, date: date, rows: Object.values(kids).filter(k => cls === 'ALL' || k.cls === cls).sort((a, b) => b.pts - a.pts).slice(0, 25),
     switches: Object.values(sw).sort((a, b) => b.n - a.n).slice(0, 60),
     teams: Object.values(teams).map(t => ({ cls: t.cls, pts: t.pts, avg: Math.round(t.pts / t.n) })).sort((a, b) => b.avg - a.avg) };
 }
