@@ -12,6 +12,15 @@ A password-protected study site for AP Microeconomics (Blocks 2, 4, 5 and 7). AP
 - **Econ Smackdown for each course: a 90-second quick-fire game with 3 hearts, combos, speed bonuses and saved high scores (126 questions of its own, always open)
 - Ms. Mack's Unit 1, Unit 2 and Unit 4 (Micro) Power Labs, the Macro Unit 4 Power Lab, the Monopoly Power Lab, the Monopolistic Competition Power Lab, the Run a Firm: CEO Challenge game and the Escape the Cartel escape room as bonus labs
 
+## Daily Do Now
+
+- One game for every class day in Units 1 to 6 and the mock review (46 games, 18 questions each: 15 on the topic, 3 review). Each has its own link: `#/donow/play/<first date>`. `#/donow` always shows the newest one.
+- Every student picks an avatar. When a Do Now closes, the 10 best on-time scores in **each class** win that day's skin, and the 10 best of **all classes combined** win the sparkling Econ Star skin. The Google Sheet script decides who won. Ties count.
+- A student's first finish is the one that counts. Late plays earn half points and no skins. Games from before the launch are catch-up practice.
+- The leaderboard shows a nickname (or first name and last initial), class, avatar and points. Anyone with the script's address could read it, so ask students to pick nicknames.
+- **Moving a student to another class:** change the class on their row in the Students, Progress, DoNow and Gradebook tabs, then clear their PIN cell so they can pick a new one.
+- After any change to `leaderboard/Code.gs`: paste it into Apps Script, then Deploy > Manage deployments > edit > New version > Deploy.
+
 No question appears in more than one section.
 
 ## How unlocking works

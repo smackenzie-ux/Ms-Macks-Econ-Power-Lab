@@ -36,6 +36,8 @@ const cls_ = c => String(c || '').trim().toUpperCase();
 const name_ = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, 40);
 function okClass_(c) { return /^[A-Z0-9 \-]{1,10}$/.test(c) && (!CLASS_CODES.length || CLASS_CODES.indexOf(c) >= 0); }
 function okName_(n) { return /^\p{L}[\p{L} .'\-]{1,39}$/u.test(n); }
+// text from a browser: no line breaks, no leading = + - @ (which a sheet could run as a formula), limited length
+const clean_ = (v, max) => String(v == null ? '' : v).replace(/[\r\n\t]/g, ' ').replace(/^[\s=+\-@]+/, '').slice(0, max);
 function key_(c, n) { return c + '|' + n.toLowerCase(); }
 
 /* Students tab: Class | Name | PIN hash | First seen | Last seen */
@@ -64,8 +66,9 @@ function doGet(e) {
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
-    lock.waitLock(10000);
     const d = JSON.parse(e.postData.contents);
+    if (d.action === 'dnrank') return json_(dnrank_(d));   // only reads, so it doesn't make other students wait
+    lock.waitLock(25000);
     if (d.action === 'submit') return json_(submit_(d));
     const c = cls_(d.cls), n = name_(d.name), pin = String(d.pin || '');
     if (!okClass_(c)) return json_({ ok: false, error: 'class' });
@@ -79,7 +82,6 @@ function doPost(e) {
     if (d.action === 'lesson') { lesson_(c, st.name, d); return json_({ ok: true }); }
     if (d.action === 'donow') return json_(donow_(c, st.name, d));
     if (d.action === 'leave') return json_(leave_(c, st.name, d));
-    if (d.action === 'dnrank') return json_({ ok: true, ranks: dnranks_(c, st.name) });
     if (d.action === 'avatar') return json_(avatar_(c, st, d));
     return json_({ ok: false, error: 'action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
@@ -108,9 +110,9 @@ function saveProgress_(c, n, data) {
 /* Results + Gradebook */
 function result_(c, n, d) {
   const score = Math.max(0, Math.min(100, Math.round(Number(d.pct) || 0)));
-  const label = String(d.title || d.id || '').slice(0, 80);
+  const label = clean_(d.title || d.id, 80);
   tab_('Results', ['Time', 'Class', 'Student', 'Course', 'Unit', 'Activity', 'Type', 'Score %', 'Points', 'Out of', 'Topics missed', 'Minutes'])
-    .appendRow([new Date(), c, n, d.course || '', d.unit || '', label, d.kind || '', score, Number(d.points) || '', Number(d.total) || '', String(d.missed || '').slice(0, 300), Number(d.minutes) || '']);
+    .appendRow([new Date(), c, n, clean_(d.course, 20), clean_(d.unit, 20), label, clean_(d.kind, 20), score, Number(d.points) || '', Number(d.total) || '', clean_(d.missed, 300), Number(d.minutes) || '']);
   const gb = tab_('Gradebook', ['Class', 'Student', 'Last active', 'Activities finished']);
   const head = gb.getRange(1, 1, 1, gb.getLastColumn()).getValues()[0];
   const colName = (d.course ? (d.course === 'micro' ? 'Micro ' : 'Macro ') : '') + label;
@@ -175,20 +177,20 @@ function lesson_(c, n, d) {
   }
 }
 
-/* Daily Do Now: one row per student per day (best score kept), season leaderboard + block (team) totals */
+/* Daily Do Now: one row per student per day (the first finish counts), season leaderboard + block (team) totals */
 const DN_HEAD = ['Time', 'Date', 'Class', 'Student', 'Nickname', 'Game', 'Points', 'Right', 'Questions', 'Late', 'Tab switches'];
 const SW_HEAD = ['Time', 'Do Now', 'Class', 'Student', 'Seconds away'];
 const dnDate_ = v => v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v).replace(/^'/, '');
 function donow_(c, n, d) {
   const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'date' };
-  const pts = Math.max(0, Math.min(250, Math.round(Number(d.pts) || 0)));
+  if (date > Utilities.formatDate(new Date(Date.now() + 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd')) return { ok: false, error: 'date' };   // not open yet
+  const pts = Math.max(0, Math.min(240, Math.round(Number(d.pts) || 0)));
   let nick = String(d.nick || '').trim(); if (!/^[A-Za-z0-9 _.\-]{2,16}$/.test(nick) || BAD.test(nick.replace(/[^a-z]/gi, ''))) nick = '';
   const sh = tab_('DoNow', DN_HEAD); const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) if (dnDate_(rows[i][1]) === date && key_(rows[i][2], String(rows[i][3])) === key_(c, n)) {
-    if (pts > Number(rows[i][6])) sh.getRange(i + 1, 1, 1, 11).setValues([[new Date(), "'" + date, c, n, nick, String(d.game || ''), pts, Number(d.right) || 0, Number(d.n) || 0, d.late ? 'yes' : '', Number(d.leaves) || 0]]);
-    return { ok: true };
-  }
-  sh.appendRow([new Date(), "'" + date, c, n, nick, String(d.game || '').slice(0, 20), pts, Number(d.right) || 0, Number(d.n) || 0, d.late ? 'yes' : '', Number(d.leaves) || 0]);
+  // the first finish counts, so a second device or a later make-up can't change a place
+  if (rows.slice(1).some(r => dnDate_(r[1]) === date && key_(r[2], String(r[3])) === key_(c, n))) return { ok: true, kept: true };
+  sh.appendRow([new Date(), "'" + date, c, n, nick, clean_(d.game, 20), pts, Number(d.right) || 0, Number(d.n) || 0, d.late ? 'yes' : '', Number(d.leaves) || 0]);
+  CacheService.getScriptCache().removeAll(['ALL', c].reduce((a, k) => a.concat('dntop|' + k + '|', 'dntop|' + k + '|' + date), []));
   return { ok: true };
 }
 function leave_(c, n, d) {
@@ -199,6 +201,12 @@ function leave_(c, n, d) {
 /* Prizes. For every Do Now this student finished on time: their place in their own class (c) and in all classes combined (a).
    0 means outside the top 10. Ties share a place. Make-ups never count. Only the student's own places are sent back. */
 const DN_TOP = 10;
+function dnrank_(d) {
+  const c = cls_(d.cls), n = name_(d.name);
+  const me = tab_('Students', ['Class', 'Name', 'PIN (hashed, clear it to let the student pick a new PIN)', 'First seen', 'Last seen']).getDataRange().getValues().slice(1).filter(r => key_(r[0], String(r[1])) === key_(c, n))[0];
+  if (!me || !me[2] || String(me[2]) !== String(d.pin || '')) return { ok: false, error: 'pin' };
+  return { ok: true, ranks: dnranks_(c, n) };
+}
 function dnranks_(c, n) {
   const me = key_(c, n), days = {}, out = {};
   tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1).forEach(r => {
@@ -240,6 +248,12 @@ function avatars_() {
 }
 /* Leaderboard. With date=yyyy-mm-dd: that one Do Now, on-time scores only (the list that decides the skins). Without it: season totals. */
 function dntop_(p) {
+  // the same list is kept for 30 seconds, so a whole class opening the page doesn't reread the sheet every time
+  const cache = CacheService.getScriptCache(), k = 'dntop|' + cls_(p.cls || 'ALL').slice(0, 10) + '|' + (/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : '');
+  const hit = cache.get(k); if (hit) return JSON.parse(hit);
+  const out = dntopRead_(p); try { cache.put(k, JSON.stringify(out), 30); } catch (e) {} return out;
+}
+function dntopRead_(p) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : '';
   const cls = cls_(p.cls || 'ALL'); let rows = tab_('DoNow', DN_HEAD).getDataRange().getValues().slice(1);
   if (date) rows = rows.filter(r => dnDate_(r[1]) === date && r[9] !== 'yes');

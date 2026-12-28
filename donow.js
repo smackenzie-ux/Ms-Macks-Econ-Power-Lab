@@ -171,7 +171,8 @@ const current=()=>{ const r=released(); return r[r.length-1]||null; };
 const nextDay=d=>D().days.find(x=>x.d>d);
 const ST=()=>{ G.dn=G.dn||{days:{},games:{}}; return G.dn; };
 const rec=d=>ST().days[d];
-const isOnTime=d=>{ const n=nextDay(d), x=dayOf(d); if(x&&x.arch) return false; return !n||today()<n.d; };   // on time until the next Do Now drops
+const closes=d=>(nextDay(d)||{}).d||D().end||'9999-12-31';   // a Do Now closes when the next one opens (the last one closes on `end`)
+const isOnTime=d=>{ const x=dayOf(d); return !(x&&x.arch)&&today()<closes(d); };
 function streakNow(){ const r=released().filter(x=>!x.arch); let s=0; for(let i=r.length-1;i>=0;i--){ const x=rec(r[i].d); if(x&&x.onTime) s++; else if(i===r.length-1&&!x) continue; else break; } return s; }
 const total=()=>Object.values(ST().days).reduce((m,x)=>m+(x.pts||0),0);
 const me=()=>student()||{};
@@ -205,14 +206,24 @@ const starCount=()=>Object.values(AV().won).filter(w=>w.a).length;
 function avatar(txt,size){ const [id,sk]=String(txt||'').split(':'); const a=AVATARS.find(x=>x[0]===id); const star=sk==='star', k=star?null:skinOf(sk); const label=a?`${a[2]} avatar${star?`, ${STAR} skin`:k?`, ${k[0]} skin`:''}`:'No avatar yet';
   return `<span class="av ${star?'star':''}" style="--s:${size||44}px" role="img" aria-label="${esc(label)}"><span class="face" ${k?`style="background:${k[1]};border-color:${k[2]}"`:''}>${a?a[1]:'👤'}</span>${star?'<i class="sp"></i><i class="sp"></i><i class="sp"></i><i class="sp"></i>':k?`<span class="ex">${k[3]}</span>`:''}</span>`; }
 let avBusy=false;
-async function sendAvatar(){ const stu=student(), v=avStr(); if(!v||!stu||!SHEET()||TEACHER||avBusy||AV().sent===v) return; avBusy=true;
-  try{ const j=await sheetPost({action:'avatar',cls:stu.cls,name:stu.name,pin:stu.pin,av:v}); if(j.ok){ AV().sent=v; saveG(); } }catch(e){} avBusy=false; if(AV().sent&&AV().sent!==avStr()) sendAvatar(); }
-/* ask the sheet who won, once for each finished Do Now that has closed. Returns the new wins. */
-async function settle(){ const stu=student(); if(!stu||!SHEET()||TEACHER) return []; const A=AV();
-  const wait=released().filter(d=>!d.arch&&rec(d.d)&&rec(d.d).onTime&&!isOnTime(d.d)&&!A.won[d.d]).map(d=>d.d); if(!wait.length) return [];
-  try{ const j=await sheetPost({action:'dnrank',cls:stu.cls,name:stu.name,pin:stu.pin}); if(!j.ok||!j.ranks) return []; const had=starCount();
-    const got=wait.filter(d=>j.ranks[d]); got.forEach(d=>{ A.won[d]={c:Number(j.ranks[d].c)||0,a:Number(j.ranks[d].a)||0}; }); if(got.length) saveG();
-    const wins=got.filter(d=>A.won[d].c||A.won[d].a); wins.firstStar=!had&&starCount()>0; return wins; }catch(e){ return []; } }
+async function sendAvatar(){ const stu=student(), v=avStr(); if(!v||!stu||!SHEET()||TEACHER||avBusy||AV().sent===v) return; avBusy=true; let ok=false;
+  try{ const j=await sheetPost({action:'avatar',cls:stu.cls,name:stu.name,pin:stu.pin,av:v}); ok=!!j.ok; if(ok){ AV().sent=v; saveG(); } }catch(e){} avBusy=false; if(ok&&avStr()!==v) sendAvatar(); }   // a failed save waits for the next page visit
+/* Ask the sheet for this student's prizes, once per visit. The sheet is the truth, so wins follow the student to any device.
+   Returns the wins they haven't been told about yet. */
+let asked=false;
+async function settle(){ const stu=student(); if(!stu||!SHEET()||TEACHER||asked) return []; const A=AV(); if(!released().some(d=>!d.arch&&!isOnTime(d.d))) return []; asked=true;
+  try{ const j=await sheetPost({action:'dnrank',cls:stu.cls,name:stu.name,pin:stu.pin}); if(!j.ok||!j.ranks) return [];
+    const won={}; Object.keys(j.ranks).forEach(d=>{ if(dayOf(d)&&!isOnTime(d)) won[d]={c:Number(j.ranks[d].c)||0,a:Number(j.ranks[d].a)||0}; }); A.told=A.told||{};
+    const wins=Object.keys(won).filter(d=>(won[d].c||won[d].a)&&!A.told[d]).sort(); const same=JSON.stringify(won)===JSON.stringify(A.won); wins.forEach(d=>{ A.told[d]=1; }); if(!same||wins.length){ A.won=won; saveG(); } return wins; }catch(e){ return []; } }
+/* Scores wait here until the sheet says it has them, so a busy sheet or lost Wi-Fi can't lose one. */
+const UKEY='apecon-dn-unsent'; const unsent=()=>{ try{ return JSON.parse(LS.getItem(UKEY)||'[]'); }catch(e){ return []; } };
+let flushing=null;
+function flush(){ if(TEACHER||!SHEET()) return Promise.resolve(true); return flushing=flushing||(async()=>{ let left=0;
+  for(const o of unsent()){ let j={}; try{ j=await sheetPost(o,true); }catch(e){} if(j.ok||j.error==='date') LS.setItem(UKEY,JSON.stringify(unsent().filter(x=>x.id!==o.id))); else left++; }
+  flushing=null; return !left; })(); }
+async function sendScore(o,note){ LS.setItem(UKEY,JSON.stringify(unsent().concat(Object.assign({id:Date.now()+'-'+R(1,1e6)},o)).slice(-20)));
+  for(let k=0;k<5;k++){ if(k) await new Promise(r=>setTimeout(r,k*4000+R(0,4000))); if(await flush()&&!unsent().length){ note('✅ Your score is on the leaderboard.'); return; } note('⏳ The gradebook is busy. Still sending your score…'); }
+  note('📶 Your score is saved on this device. It will be sent the next time you open the site here.'); }
 /* the avatar and skin chooser. first=true: the student hasn't picked one yet, so nothing else shows until they do. */
 function picker(first,onDone){ const A=AV(); let id=A.id, skin=A.skin||'';
   const c=h(`<div class="card stack" style="margin-top:12px"><div class="row" style="gap:16px"><span class="pv"></span><div><h2>${first?'Choose your avatar':'My avatar and skins'}</h2><div class="small">${first?'Everyone needs an avatar for the Do Now leaderboard. You can change it any time.':'Pick an avatar, then a skin you have won.'}</div></div></div>
@@ -225,7 +236,7 @@ function picker(first,onDone){ const A=AV(); let id=A.id, skin=A.skin||'';
     [['','No skin'],['star',STAR+(starCount()>1?` ×${starCount()}`:'')]].concat(D().days.filter(d=>d.skin&&SKINS[d.skin]).map(d=>[d.d,SKINS[d.skin][0],d])).forEach(([k,nm,d])=>{ const ok=hasSkin(k);
       const b=btn(k===skin,avatar(`${show}:${k}`,48),`${ok?'':'🔒 '}${esc(nm)}${d?`<br><span class="small" style="font-weight:400">${fmtP(d)}</span>`:k?'<br><span class="small" style="font-weight:400">Top 10, all classes</span>':''}`,!ok); b.onclick=()=>{ skin=k; SFX.play('tick'); draw(); }; s.append(b); }); };
   draw(); $('.sv',c).onclick=()=>{ A.id=id; A.skin=skin; saveG(); SFX.play('unlock'); sendAvatar(); onDone(); }; return c; }
-const prize=day=>{ const k=!day.arch&&SKINS[day.skin]; return k?`🎁 Top 10 in each class win the <b>${esc(k[0])}</b> skin ${k[3]}. Top 10 of all classes combined win the sparkling <b>${STAR}</b> skin ✨`:''; };
+const prize=day=>{ if(!student()&&!TEACHER) return '✏️ Sign in with your name and class to get on the leaderboard and win skins.'; const k=!day.arch&&SKINS[day.skin]; return k?`🎁 Top 10 in each class win the <b>${esc(k[0])}</b> skin ${k[3]}. Top 10 of all classes combined win the sparkling <b>${STAR}</b> skin ✨`:''; };
 
 const BOTS=['Marginal Marv','Elastic Ellie','Cartel Carl','Invisible Hank','Oligopoly Ollie','Monopoly Moe','Subsidy Sue'];
 
@@ -410,10 +421,10 @@ function ask(box,it,i,n,o){ return new Promise(done=>{
   else if(it.k==='cell'){ const t=it.tb; correctIdx=it.a[0]*2+it.a[1]; const tb=h(`<div style="overflow-x:auto"><table class="dn-mtx"><tr><th></th><th>${esc(t.h[1])}</th><th>${esc(t.h[2])}</th></tr>${t.r.map(r=>`<tr><th class="rw">${esc(r[0])}</th><td></td><td></td></tr>`).join('')}</table></div>`);
     t.r.forEach((r,ri)=>[1,2].forEach(ci=>{ const b=h(`<button class="dn-cell" type="button">${esc(r[ci])}</button>`); const k=ri*2+ci-1; b.onclick=()=>choose(k); els[k]=b; tb.querySelectorAll('tr')[ri+1].children[ci].append(b); })); box.append(tb); }
   else if(it.o){ const opts=shuffle(it.o); correctIdx=opts.indexOf(it.o[0]); const w=h(`<div class="opts" style="display:flex;flex-direction:column;gap:8px"></div>`); opts.forEach((t,k)=>{ const b=h(`<button class="opt" type="button"><span class="lt">(${'ABCDE'[k]})</span><span></span></button>`); b.lastChild.innerHTML=t; b.onclick=()=>choose(k); els.push(b); w.append(b); }); box.append(w); }
-  else { const nn=h(`<div class="numin">${it.pre?`<b>${esc(it.pre)}</b>`:''}<input inputmode="decimal" aria-label="Your answer" placeholder="Answer">${it.unit?`<span>${esc(it.unit)}</span>`:''}</div>`); inp=nn.querySelector('input'); inp.oninput=()=>{ sub.disabled=!inp.value.trim(); }; inp.onkeydown=e=>{ if(e.key==='Enter'&&!sub.disabled) sub.click(); }; box.append(nn); }
+  else { const nn=h(`<div class="numin">${it.pre?`<b>${esc(it.pre)}</b>`:''}<input inputmode="${it.a<0?'text':'decimal'}" aria-label="Your answer" placeholder="Answer">${it.unit?`<span>${esc(it.unit)}</span>`:''}</div>`); inp=nn.querySelector('input'); inp.oninput=()=>{ sub.disabled=!inp.value.trim(); }; inp.onkeydown=e=>{ if(e.key==='Enter'&&!sub.disabled) sub.click(); }; box.append(nn); }
   const act=h(`<div class="row"><button class="btn" type="button" disabled>Submit</button></div>`); const sub=act.firstChild; box.append(act);
   const hint=h(`<div class="fb no" hidden></div>`); box.append(hint);
-  sub.onclick=()=>{ if(sub.disabled) return; tries++; if(ms==null) ms=Date.now()-T0; const ok=inp?numOk({a:it.a,tol:it.tol},inp.value):sel===correctIdx;
+  sub.onclick=()=>{ if(sub.disabled) return; tries++; if(ms==null) ms=Date.now()-T0; const ok=inp?numOk({a:it.a,tol:it.tol},inp.value.replace(/[−–]/g,'-')):sel===correctIdx;
     if(!ok&&tries===1){ if(inp){ inp.classList.add('no'); inp.select(); } else { els[sel].classList.remove('chosen'); els[sel].classList.add('no'); els[sel].disabled=true; if(it.k==='zone') gw.querySelectorAll('polygon.ar')[sel].classList.add('no'); sel=null; }
       sub.disabled=true; $('.tries',box).textContent='Try 2 of 2'; const L0=line(false); hint.hidden=false; hint.innerHTML=`<b class="t">${esc(L0)} Not quite.</b>Think it through again and try once more.`; SFX.play('no',L0); cheer(false,L0); noteAnswer(false); return; }
     hint.hidden=true; act.hidden=true;
@@ -431,11 +442,11 @@ function points(r1,r2,bonus,onTime,streak){ const base=r1*10+r2*5, fin=20; if(!o
 
 /* ---------- play a Do Now ---------- */
 async function play(app,day){
-  const gm=GAMES[day.game]; const prior=rec(day.d); const practice=!!prior; const onTime=isOnTime(day.d);
+  const gm=GAMES[day.game]; const prior=rec(day.d); const practice=!!prior; const onTime=isOnTime(day.d); const run=((ST().run||{})[day.d]||[]).slice();   // first answers so far, so a refresh isn't a fresh start
   app.append(h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/donow">← Do Now</a><span class="small">${fmtP(day)} · ${esc(day.topic)}</span></div>`));
   const intro=h(`<div class="card dn-intro" style="margin-top:12px"><span class="e">${gm.icon}</span><div class="stack" style="gap:6px"><h2>${esc(gm.name)}</h2><div>${esc(gm.how)}</div>
     <div class="small">${day.items.length} questions (about 15 minutes) · Submit each answer · miss it and you get a second try · click <b>Next</b> when you’re ready.</div>
-    <div class="small">${practice?'🔁 You already finished this Do Now, so this replay is practice (no new points).':onTime?'⏰ On time! Finish before the next Do Now drops for the on-time and streak bonus.':'🩹 Make-up: you can still finish this one for half points on the leaderboard. Skins are only for on-time finishes.'}</div>${!practice&&onTime&&prize(day)?`<div class="small">${prize(day)}</div>`:''}
+    <div class="small">${practice?'🔁 You already finished this Do Now, so this replay is practice (no new points).':onTime?'⏰ On time! Finish before the next Do Now drops for the on-time and streak bonus.':'🩹 Make-up: you can still finish this one for half points on the leaderboard. Skins are only for on-time finishes.'}</div>${run.length&&!practice?`<div class="small">↩️ You started this one already. Your first answers to questions 1–${run.length} are saved and still count.</div>`:''}${!practice&&onTime&&prize(day)?`<div class="small">${prize(day)}</div>`:''}
     <div class="small" style="color:var(--bad);font-weight:700">👀 Stay on this tab! Ms. Mack can see every time you leave, and each switch costs 5 points.</div><div class="row"><button class="btn gold" type="button">Start ▶</button></div></div></div>`); app.append(intro);
   await new Promise(r=>intro.querySelector('.btn.gold').onclick=r); intro.remove(); SFX.play('pop');
   const s={streak:0,n:day.items.length,k:6/day.items.length}; gm.init(s);
@@ -453,22 +464,25 @@ async function play(app,day){
   draw(); focusBar();
   const res=[];
   for(let i=0;i<day.items.length;i++){ const it=day.items[i];
-    const r=await ask(qEl,it,i,day.items.length,{ onShow:()=>gm.show&&gm.show(s,it), onResult:r=>{ s.streak=r.ok&&!r.second?s.streak+1:0; const p=gm.result(s,r,it); draw(); if(p) pop(scEl,p.t,p.bad); } });
+    const r=await ask(qEl,it,i,day.items.length,{ onShow:()=>gm.show&&gm.show(s,it), onResult:r=>{ if(!practice){ if(run[i]!=null){ r.ok=run[i]>0; r.second=run[i]===2; } else { run[i]=r.ok?(r.second?2:1):0; const st=ST(); (st.run=st.run||{})[day.d]=run; saveG(); } } s.streak=r.ok&&!r.second?s.streak+1:0; const p=gm.result(s,r,it); draw(); if(p) pop(scEl,p.t,p.bad); } });
     res.push(r); if(gm.interlude&&r.ok&&!(it.k==='match')) await gm.interlude(s,r,qEl,draw); window.scrollTo({top:0,behavior:'smooth'}); }
   stopWatch(); const end=gm.end(s); const r1=res.filter(r=>r.ok&&!r.second).length, r2=res.filter(r=>r.ok&&r.second).length, n=res.length;
   const stPrev=streakNow(); const sc=points(r1,r2,end.bonus,onTime,onTime?stPrev:0); if(F.n){ const cut=Math.min(sc.pts,5*F.n); sc.rows.push([`Left the tab ${F.n}×`,-cut]); sc.pts-=cut; }
   lay.remove();
-  if(!practice){ const st=ST(); st.days[day.d]={pts:sc.pts,r1,r2,n,bonus:end.bonus,onTime,leaves:F.n,at:Date.now(),game:day.game,res:res.map(r=>r.ok?(r.second?2:1):0)}; st.games[day.game]=(st.games[day.game]||0)+1; saveG();
+  if(!practice){ const st=ST(); st.days[day.d]={pts:sc.pts,r1,r2,n,bonus:end.bonus,onTime,leaves:F.n,at:Date.now(),game:day.game,res:res.map(r=>r.ok?(r.second?2:1):0)}; st.games[day.game]=(st.games[day.game]||0)+1; if(st.run) delete st.run[day.d]; saveG();
     gainXP(sc.pts-(r1*10+r2*5)); award('dn1'); if(r1===n) award('dnperfect'); if(!onTime) award('dnmakeup'); const sk=streakNow(); if(sk>=3) award('dn3'); if(sk>=10) award('dn10'); if(total()>=500) award('dn500'); if(ORDER.every(g=>st.games[g])) award('dnall');
     logResult({course:'micro',unit:'Do Now',id:'donow-'+day.d,title:`Do Now ${day.d}`,kind:'donow',pct:Math.round(100*(r1+r2*.5)/n),points:sc.pts,total:n});
-    const stu=student(); if(stu&&SHEET()&&!TEACHER){ const p=player(); sheetPost({action:'donow',cls:stu.cls,name:stu.name,pin:stu.pin,date:day.d,game:day.game,pts:sc.pts,right:r1+r2,n,late:!onTime,leaves:F.n,nick:p&&p.nick||''},true).catch(()=>{}); } }
+  }
   if(r1>=n-1) party();
+  const stu0=student()||TEACHER; const sent=h(`<p class="small sent" role="status"></p>`);
   app.append(h(`<div class="card dn-res" style="margin-top:14px"><div>${avatar(avStr(),84)}</div><h2>${practice?'Practice round done!':'Do Now complete!'}</h2><p>${esc(end.line)}</p>${end.extra||''}
     <div class="pts">${practice?r1+r2:sc.pts}</div><div class="small">${practice?`right out of ${n} (practice, no new points)`:'Do Now points'}</div>
     ${practice?'':`<table class="dn-break">${sc.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${r[1]>0?'+':''}${r[1]}</td></tr>`).join('')}<tr><td><b>Total</b></td><td>${sc.pts}</td></tr></table>`}
     <div class="small">${r1} right on the first try · ${r2} on the second try · ${n-r1-r2} missed${F.n?` · 👀 left the tab ${F.n}× (${F.secs} s away)`:' · 👀 never left the tab'}</div>
-    ${!practice&&onTime&&prize(day)?`<p class="small">${prize(day)}<br>Winners are announced here when the next Do Now opens${nextDay(day.d)?` on ${fmtD(nextDay(day.d).d,1)}`:''}.</p>`:''}
+    ${!practice&&onTime&&prize(day)?`<p class="small">${prize(day)}<br>${stu0?`Winners are announced on your Do Now page after this one closes on ${fmtD(closes(day.d),1)}.`:''}</p>`:''}
     <div class="row" style="justify-content:center;margin-top:12px"><a class="btn gold" href="#/donow">See my Do Now page and leaderboard →</a><a class="btn ghost" href="#/donow/review/${day.d}">Review answers</a></div></div>`));
+  const stu=student(); if(!practice&&stu&&SHEET()&&!TEACHER){ $('.dn-res .pts',app).nextElementSibling.after(sent); sent.textContent='Sending your score…'; const p=player();
+    sendScore({action:'donow',cls:stu.cls,name:stu.name,pin:stu.pin,date:day.d,game:day.game,pts:sc.pts,right:r1+r2,n,late:!onTime,leaves:F.n,nick:p&&p.nick||''},t=>{ sent.textContent=t; }); }
 }
 
 /* ---------- review a finished Do Now ---------- */
@@ -512,12 +526,12 @@ function swCard(){ const c=h(`<div class="card" style="margin-top:14px;border-co
 /* ---------- Do Now home page ---------- */
 function page(app,sub,arg){
   if(!DATA.donow){ app.append(h('<div class="card">Do Now isn’t set up yet.</div>')); return; }
-  sendAvatar();
+  sendAvatar(); if(unsent().length) flush();
   if(!AV().id&&!TEACHER){ app.append(picker(true,()=>route())); return; }   // every student picks an avatar first
   if(sub==='avatar'){ app.append(h(`<div class="row"><a class="btn ghost sm" href="#/donow">← Do Now</a></div>`)); app.append(picker(false,()=>{ location.hash='#/donow'; })); return; }
-  if(sub==='play'&&dayOf(arg)){ const d=dayOf(arg); if(d.d<=today()||TEACHER) return play(app,d);
+  if(sub==='review'&&dayOf(arg)&&(TEACHER||rec(arg))) return review(app,dayOf(arg));
+  if((sub==='play'||sub==='review')&&dayOf(arg)){ const d=dayOf(arg); if(d.d<=today()||TEACHER) return play(app,d);   // answers stay hidden until the game is finished
     app.append(h(`<div class="card stack" style="margin-top:12px;text-align:center"><div style="font-size:54px">⏰</div><h2>This Do Now opens ${fmtD(d.d,1)}</h2><p>${GAMES[d.game].icon} ${esc(GAMES[d.game].name)} · ${esc(d.topic)}</p><div class="row" style="justify-content:center"><a class="btn gold" href="#/donow">Play the latest Do Now →</a></div></div>`)); return; }
-  if(sub==='review'&&dayOf(arg)) return review(app,dayOf(arg));
   const t=today(), cur=current(), nx=nextDay(t), all=D().days;
   const top=h(`<div class="row" style="justify-content:space-between"><a class="btn ghost sm" href="#/">← Home</a></div>`); app.append(top);
   if(TEACHER){ const sel=h(`<label class="small row" style="gap:6px">👩‍🏫 Preview as if today is <select>${['',...all.map(d=>d.d)].map(d=>`<option value="${d}" ${(SS.getItem('dn-today')||'')===d?'selected':''}>${d?fmtD(d):'Real date ('+fmtD(dayKey())+')'}</option>`).join('')}</select></label>`);
