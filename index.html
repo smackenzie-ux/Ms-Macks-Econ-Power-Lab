@@ -344,7 +344,7 @@ function gate(msg){
       saveKey(r.raw,r.teacher,$('#rem').checked); await start(r.raw,r.teacher); SFX.play('ok'); }
     catch(err){ $('#err').textContent='Something went wrong: '+err.message; } };
 }
-async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); const go=()=>{ $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); }; if(needStudent()) signInPage(go); else go(); }
+async function start(raw,teacher){ await useMaster(raw); TEACHER=teacher; await loadContent(); const go=()=>{ $('#tools').hidden=false; xpBar(); tickers(); checkBadges(); window.onhashchange=route; route(); frqCatchUp(); }; if(needStudent()) signInPage(go); else go(); }
 
 /* ================= sound, cheers, unicorns ================= */
 const SAEED_ON=/Macro/.test(document.title||''), WIN=['You cooked!','Locked in!','No cap, that one slapped!','Ate and left no crumbs!','Main character energy!'].concat(SAEED_ON?[]:['Zero deadweight loss! Everything you bring to the table is pure value.','Defying diminishing marginal returns! Well done!','You’re off the charts!','Nice work! Yessss!']).concat(SAEED_ON?['Excellent work, Saeed!','Well done, Saeed!','Saeed is taking notes!']:[]), LOSE_S=['Not yet, but you’ve got this!','So close! Try again.','Mistakes help your brain grow.','Good effort! Keep going.','Every economist misses some. You’re learning!','Shake it off. The next one is yours!','Lock in, you can do this!'].concat(SAEED_ON?[]:['That’s OK, it’s just feedback.','Forget the past. Let’s focus on our marginal utility moving forward.','Don’t worry about it. It’s just a temporary market correction. You’ve got the next one!','Hey, don’t worry about it. It’s just a sunk cost. You’ve got the next one!','Hey, that’s OK. Just read the question carefully and take a deep breath.']).concat(SAEED_ON?['I believe in you, Saeed!','You’ve got this, Saeed!','Keep going, Saeed! I’m cheering for you.']:[]), LOSE_R=['Plot twist! You’ve got the next one.','Not quite, but your brain just leveled up.','Almost! Reread it and try again.','Close one! You’re building that skill.','Even Adam Smith needed a second draft.','That’s data. Now adjust and go again!','Good thinking. Let’s tweak it.','Every miss is an investment in your human capital!','Recalculating… you’ve got this!','Not yet, scholar. Keep pushing!','Mistakes are just market signals. Adjust and retry!','You’re learning, and that’s the whole point.','Deep breath. You know more than you think!'], LOSE=LOSE_S.concat(LOSE_R);
@@ -512,6 +512,67 @@ async function syncNow(keepalive){ const st=student(); if(!st||!SHEET()||TEACHER
   syncBusy=true; try{ const snap=snapshot(); const j=await sheetPost({action:'save',cls:st.cls,name:st.name,pin:st.pin,data:JSON.stringify(snap)},keepalive); if(j.ok) LS.setItem(SYNCKEY,JSON.stringify({t:snap.t,dirty:0})); }catch(e){} syncBusy=false; }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') syncNow(true); });
 function logResult(o){ const st=student(); if(!st||!SHEET()||TEACHER) return; sheetPost(Object.assign({action:'result',cls:st.cls,name:st.name,pin:st.pin},o),true).catch(()=>{}); syncSoon(); }
+/* FRQs save by themselves. Each FRQ a student works on goes to two places in the Sheet:
+     Lessons <class>       one row per FRQ, a ✓ for every part they typed an answer to or checked (updates as they work)
+     Results + Gradebook   the self-score, once every part is checked and scored (again only if the score changes)
+   Anything not confirmed by the Sheet stays in this queue on the device and is sent again on the next change or visit.
+   Every entry belongs to one student ("who"), so on a shared laptop work never goes to the wrong name. */
+const FQKEY='apecon-frq-queue', FQWAIT=8000;
+const whoIs=()=>{ const s=student(); return s&&SHEET()&&!TEACHER?`${s.cls}|${s.name.toLowerCase()}`:''; };
+const fqLoad=()=>{ let o={}; try{ o=JSON.parse(LS.getItem(FQKEY)||'{}')||{}; }catch(e){} o.q=o.q||{}; o.sent=o.sent||{}; return o; };
+const fqStore=o=>{ try{ LS.setItem(FQKEY,JSON.stringify(o)); }catch(e){} };
+let fqT=null, fqBusy=null, fqFails=0; const fqWatch=new Set();
+const fqTell=()=>fqWatch.forEach(f=>{ if(f()===false) fqWatch.delete(f); });
+function fqState(id){ const who=whoIs(); if(!who) return 'off'; const o=fqLoad(), k=who+'#'+id; return o.q[k]?(o.q[k].fail?'fail':'wait'):o.sent[k]?(o.sent[k].res?'scored':'sent'):'none'; }
+const FQTEXT={off:'Saved on this device only, because no student is signed in.',none:'Saves by itself as you work. Your score goes to Ms. Mack’s gradebook once every part has a score.',wait:'Saving…',fail:'Not in the gradebook yet. It will try again by itself, so keep going.',sent:'✓ Progress saved for Ms. Mack. Score every part to send your score.',scored:'✓ Score saved in Ms. Mack’s gradebook.'};
+/* f: {id,title,course,unit,parts:[{id,pts,worked,got}]}, got = null until the student scores that part.
+   by: the student whose page this is; if someone else has signed in since (another tab), nothing is saved */
+function saveFrq(f,by){ const who=whoIs(); if(!who||by!==who||!f.parts.some(p=>p.worked)) return;
+  const total=f.parts.reduce((m,p)=>m+p.pts,0), all=f.parts.every(p=>p.got!=null), got=f.parts.reduce((m,p)=>m+(p.got||0),0);
+  const ex=f.parts.map(p=>p.worked?1:0), missed=f.parts.filter(p=>p.got!=null&&p.got<p.pts).map(p=>'Part '+p.id).join('; ');
+  const les=ex.join(''), res=all?`${got}/${total} ${missed}`:'', k=who+'#'+f.id, o=fqLoad(), was=o.sent[k]||{};
+  if(was.les===les&&(!res||was.res===res)){ if(o.q[k]){ delete o.q[k]; fqStore(o); fqTell(); } return; }
+  const old=o.q[k]; if(old&&old.les===les&&old.res===res) { fqSoon(); return; }
+  o.q[k]={who,les,res,n:Date.now()+Math.random(),
+    lesson:{lesson:`${f.course}-${f.unit||0}.90`,title:f.title.slice(0,80),ex,names:f.parts.map(p=>`Part ${p.id} (${p.pts} pt${p.pts>1?'s':''})`)},
+    result:all?{id:f.id,title:f.title,kind:'frq',course:f.course,unit:f.unit,pct:Math.round(100*got/total),points:got,total,missed,minutes:''}:null};
+  fqStore(o); fqTell(); fqSoon(); }
+function fqSoon(ms){ clearTimeout(fqT); fqT=setTimeout(fqFlush,ms||FQWAIT+Math.random()*4000); }
+/* one send at a time, also across tabs. A failed send is tried again after 20 to 60 seconds, then more slowly, so a full class doesn't all retry together. */
+function fqFlush(){ if(fqBusy) return fqBusy; clearTimeout(fqT); if(!whoIs()) return Promise.resolve();
+  const run=()=>fqSend(); fqBusy=(navigator.locks?navigator.locks.request('apecon-frq',run):run()).catch(()=>'retry').then(r=>{ fqBusy=null;
+    if(r==='retry'){ fqFails++; fqSoon((20000+Math.random()*40000)*Math.min(8,fqFails)); } else { fqFails=0; if(r==='again') fqSoon(); } });
+  return fqBusy; }
+async function fqSend(){ const st=student(), who=whoIs(); if(!who) return ''; const id={cls:st.cls,name:st.name,pin:st.pin}; let out='';
+  const put=fn=>{ const o=fqLoad(); fn(o); fqStore(o); };
+  for(const k of Object.keys(fqLoad().q)){ const it=fqLoad().q[k]; if(!it||it.who!==who) continue;
+    const sent=()=>fqLoad().sent[k]||{};
+    const step=async(body,part)=>{ const j=await sheetPost(Object.assign({},id,body),true); if(!j.ok) throw new Error(j.error); put(o=>{ (o.sent[k]=o.sent[k]||{})[part]=it[part]; }); };
+    try{ if(it.result&&sent().res!==it.res) await step(Object.assign({action:'result'},it.result),'res');
+      if(sent().les!==it.les) await step(Object.assign({action:'lesson'},it.lesson),'les');
+      put(o=>{ if(!o.q[k]) return; if(o.q[k].n===it.n) delete o.q[k]; else if(out!=='retry') out='again'; }); }
+    catch(e){ put(o=>{ if(o.q[k]) o.q[k].fail=1; }); fqTell(); if(['pin','class','name'].includes(e.message)) return ''; out='retry'; continue; }
+    fqTell(); }
+  return out; }
+const fqLeft=()=>{ const who=whoIs(); return Object.values(fqLoad().q).filter(x=>x.who===who).length; };
+/* before signing out: send what is left, for up to 15 seconds */
+async function fqDrain(){ const end=Date.now()+15000; for(let i=0;i<3&&fqLeft()&&Date.now()<end;i++) await Promise.race([fqFlush(),new Promise(r=>setTimeout(r,end-Date.now()))]); return !fqLeft(); }
+/* someone else signed in (or out) in another tab: reload, so this page can't save under the wrong name */
+window.addEventListener('storage',e=>{ if(e.key!==STKEY) return; const n=v=>{ try{ const s=JSON.parse(v||'null'); return s?s.cls+'|'+s.name.toLowerCase():''; }catch(x){ return ''; } }; if(n(e.oldValue)!==n(e.newValue)) location.reload(); });
+window.FRQ_WHO=()=>whoIs();   // the labs ask this, so a teacher's demo is never kept under a student's name
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') fqFlush(); });
+window.addEventListener('online',()=>fqFlush());
+/* A student's own FRQ work on this device: each signed-in student has their own copy. Work with no name on it (from before
+   this was added, or done signed out) is never claimed by itself, because laptops are shared: frqClaim asks first. */
+const frqKey=a=>'apecon-frq-'+a.id+(whoIs()?'@'+whoIs():'');
+function frqLoad(a){ let st={}; try{ st=JSON.parse(LS.getItem(frqKey(a))||'{}')||{}; }catch(e){} st.txt=st.txt||{}; st.pts=st.pts||{}; st.shown=st.shown||{}; return st; }
+function frqClaim(a){ const old='apecon-frq-'+a.id, key=frqKey(a); if(key===old||LS.getItem(key)!=null||LS.getItem(old)==null) return null;
+  const box=h(`<div class="tipbox" role="group" aria-label="Saved work found"><div><b>There is saved work for this FRQ on this device with no name on it.</b> Is it yours?<div class="row" style="margin-top:8px"><button class="btn gold sm" type="button">Yes, it’s mine</button><button class="btn ghost sm" type="button">No, start fresh</button></div></div></div>`);
+  const [yes,no]=box.querySelectorAll('button'); yes.onclick=()=>{ LS.setItem(key,LS.getItem(old)); LS.removeItem(old); route(); }; no.onclick=()=>{ if(LS.getItem(key)==null) LS.setItem(key,'{}'); box.remove(); }; return box; }
+const typed=x=>String(x||'').trim().length>2;
+function frqSend(a,st,by){ saveFrq({id:a.id,title:a.title,course:a.course,unit:a.unit.n,parts:a.frq.parts.map(p=>({id:p.id,pts:p.pts,worked:!!st.shown[p.id]||typed(st.txt[p.id]),got:st.shown[p.id]&&st.pts[p.id]!=null?st.pts[p.id]:null}))},by); }
+/* On opening the site: send anything this student still has waiting. */
+function frqCatchUp(){ if(whoIs()&&fqLeft()) fqSoon(); }
 function signInPage(done){
   const app=$('#app'); app.innerHTML=''; $('#tools').hidden=true; const codes=(S.classCodes||[]).filter(Boolean);
   const f=h(`<form class="gate card stack" autocomplete="off"><img src="avatar.svg" alt="" style="margin:0 auto"><h2>Sign in for Ms. Mack’s class</h2>
@@ -538,7 +599,9 @@ function signInPage(done){
       LS.setItem(SYNCKEY,JSON.stringify({t:Date.now(),dirty:1})); syncNow(); done(); }
     catch(x){ btn.disabled=false; btn.textContent='Sign in'; err.textContent='Couldn’t reach the gradebook. Check your internet and try again.'; } };
 }
-function switchStudent(){ if(!confirm('Sign out of this student? Your progress is saved to Ms. Mack’s gradebook first.')) return; syncNow(true).finally(()=>{ clearLocalProgress(); LS.removeItem(STKEY); location.hash='#/'; location.reload(); }); }
+async function switchStudent(){ if(!confirm('Sign out of this student? Your progress is saved to Ms. Mack’s gradebook first.')) return; const [,sent]=await Promise.all([syncNow(true),fqDrain()]);
+  if(!sent&&!confirm('Some FRQ work hasn’t reached the gradebook yet. It will be sent the next time you sign in on this device. Sign out anyway?')) return;
+  clearLocalProgress(); LS.removeItem(STKEY); location.hash='#/'; location.reload(); }
 
 /* ================= Game layer: XP, levels, badges, hot takes, stable ================= */
 const GKEY='apecon-game';
@@ -1254,7 +1317,7 @@ function reportPage(app,course){
 
 /* ---- bonus labs (Ms. Mack's Power Labs), decrypted into a frame ---- */
 async function runLab(app,a){
-  window.CUR_LAB=a;
+  window.CUR_LAB=a; window.LAB_WHO=whoIs();
   const st=h(`<div class="small" style="margin:10px 0">Opening ${esc(a.title)}… <button class="btn sm gold" type="button" style="margin-left:8px">Mark this lab finished ✓</button> <a class="btn sm ghost" target="_blank" rel="noopener" id="newtab" hidden>Open in a new tab ↗</a></div>`); app.append(st);
   st.querySelector('button').onclick=()=>{ const n=record(a,100); party(); st.querySelector('button').textContent='Finished ✓'; if(n.length) app.append(h(`<div class="unlock-note">🔓 Unlocked: ${n.map(x=>esc(x.title)).join(', ')}</div>`)); };
   try{ window.ENC_LABS=window.ENC_LABS||{}; if(!window.ENC_LABS[a.lab.id]) await loadScript(`labs/${a.lab.id}.js`);
@@ -1269,32 +1332,38 @@ async function runLab(app,a){
    The Sheet gets who opened the lesson and which exercises they interacted with (Lessons <class> tabs). */
 let LESSON_CTX=null;
 /* AP-style FRQ Workshop (same format as Macro's Unit 3 sequel FRQ): each part has an answer box, a "Show full-credit answer"
-   button with the model answer (and graph), and self-score buttons. "Save my FRQ score" records it and sends it to the gradebook. */
+   button with the model answer (and graph), and self-score buttons. Everything saves by itself (saveFrq); the FRQ is finished once every part
+   is checked and scored. "Save my FRQ score" sends it right away and says what is still missing. */
 function runFrqW(app,a){
-  const F=a.frq, KEY='apecon-frq-'+a.id; let st={}; try{ st=JSON.parse(LS.getItem(KEY)||'{}'); }catch(e){}
-  st.txt=st.txt||{}; st.pts=st.pts||{}; st.shown=st.shown||{}; const save=()=>LS.setItem(KEY,JSON.stringify(st));
+  const F=a.frq, st=frqLoad(a), KEY=frqKey(a), ME=whoIs(); const save=()=>LS.setItem(KEY,JSON.stringify(st));
   const total=F.parts.reduce((m,p)=>m+p.pts,0);
   const card=h(`<div class="card stack frq" style="margin-top:18px"><h2>✍️ ${esc(F.title)}: free response (${total} points)</h2><div class="tipbox"><img src="avatar.svg" alt=""><div><b>Ms. Mack's tip:</b> ${esc(F.note)}</div></div><p class="qtext" style="font-weight:700">${esc(F.intro)}</p>${F.tb?`<div style="overflow-x:auto">${table(F.tb)}</div>`:''}${F.g?`<div>${graph(F.g)}</div>`:''}</div>`);
   app.append(card);
-  const score=h(`<div class="row" style="justify-content:space-between"><b class="frqscore"></b><button class="btn gold" type="button">Save my FRQ score</button></div>`);
+  const score=h(`<div class="row" style="justify-content:space-between"><b class="frqscore"></b><button class="btn gold" type="button">Save my FRQ score</button><div class="small frqstat" role="status" style="width:100%"></div></div>`);
+  const stat=()=>{ if(!score.isConnected) return false; score.querySelector('.frqstat').textContent=FQTEXT[fqState(a.id)]; };
   const upd=()=>{ const got=F.parts.reduce((m,p)=>m+(st.pts[p.id]||0),0), n=F.parts.filter(p=>st.shown[p.id]).length; score.querySelector('.frqscore').textContent=`Self-score: ${got} of ${total} points · ${n} of ${F.parts.length} parts checked`; return got; };
   const touch=()=>{ const p=PROG[a.id]||{}; if(!p.started){ p.started=Date.now(); PROG[a.id]=p; saveProg(); } };
   F.parts.forEach(p=>{ const box=h(`<div class="stack" style="border-top:1px solid var(--line);padding-top:12px"><div><b>Part ${esc(p.id)}</b> <span class="small">(${p.pts} point${p.pts>1?'s':''})</span></div><div class="qtext">${esc(p.q)}</div>${p.tb?`<div style="overflow-x:auto">${table(p.tb)}</div>`:''}<textarea rows="4" style="width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line)" aria-label="Your answer to part ${esc(p.id)}" placeholder="Type your answer (or write it on paper)"></textarea><div class="row"><button class="btn" type="button">Show full-credit answer</button></div><div class="fb ok" hidden></div></div>`);
     const ta=box.querySelector('textarea'), btn=box.querySelector('.btn'), ans=box.querySelector('.fb');
-    ta.value=st.txt[p.id]||''; ta.oninput=()=>{ st.txt[p.id]=ta.value; save(); touch(); };
-    const show=()=>{ st.shown[p.id]=true; save(); touch(); btn.parentNode.hidden=true; ans.hidden=false;
+    ta.value=st.txt[p.id]||''; ta.oninput=()=>{ st.txt[p.id]=ta.value; save(); touch(); frqSend(a,st,ME); };
+    const show=()=>{ st.shown[p.id]=true; save(); btn.parentNode.hidden=true; ans.hidden=false;
       ans.innerHTML=`<b class="t">Full-credit answer</b>${p.g?`<div>${graph(p.g)}</div>`:''}<div>${esc(p.a)}</div><div class="row" style="margin-top:8px"><span class="small">Points I earned:</span></div>`;
-      const r=ans.querySelector('.row'); for(let k=0;k<=p.pts;k++){ const b=h(`<button type="button" class="btn ${st.pts[p.id]===k?'gold':'ghost'} sm">${k}</button>`); b.onclick=()=>{ st.pts[p.id]=k; save(); r.querySelectorAll('button').forEach(x=>x.className='btn ghost sm'); b.className='btn gold sm'; SFX.play('tick'); upd(); }; r.append(b); } upd(); };
-    btn.onclick=show; if(st.shown[p.id]) show(); card.append(box); });
-  card.append(score); upd();
-  score.querySelector('button').onclick=()=>{ const got=upd(), pct=Math.round(100*got/total);
-    const unseen=F.parts.filter(p=>!st.shown[p.id]).length;
+      const r=ans.querySelector('.row'); for(let k=0;k<=p.pts;k++){ const b=h(`<button type="button" class="btn ${st.pts[p.id]===k?'gold':'ghost'} sm">${k}</button>`); b.onclick=()=>{ st.pts[p.id]=k; save(); r.querySelectorAll('button').forEach(x=>x.className='btn ghost sm'); b.className='btn gold sm'; SFX.play('tick'); upd(); touch(); frqSend(a,st,ME); finish(); }; r.append(b); } upd(); };
+    btn.onclick=()=>{ show(); touch(); frqSend(a,st,ME); }; if(st.shown[p.id]) show(); card.append(box); });
+  card.append(score); upd(); fqWatch.add(stat); { const c=frqClaim(a); if(c) card.prepend(c); } frqSend(a,st,ME); finish(); stat();
+  score.querySelector('button').onclick=()=>{
+    const unseen=F.parts.filter(p=>!st.shown[p.id]).length, bare=F.parts.filter(p=>st.pts[p.id]==null).map(p=>p.id);
     if(unseen){ cheer(false,`Check all ${F.parts.length} parts first (${unseen} to go).`); return; }
-    logResult({id:a.id,title:a.title,kind:'frq',course:a.course,unit:a.unit.n,pct,points:got,total,missed:F.parts.filter(p=>(st.pts[p.id]||0)<p.pts).map(p=>'Part '+p.id).join('; '),minutes:''});
-    const pr=PROG[a.id]||{}; const first=!pr.done; pr.started=pr.started||Date.now(); pr.done=true; pr.tries=(pr.tries||0)+1; pr.best=Math.max(pr.best||0,pct); pr.pts=got; pr.total=total; PROG[a.id]=pr; saveProg();
+    if(bare.length){ cheer(false,`Tap the points you earned on part ${bare.join(', ')} first.`); return; }
+    frqSend(a,st,ME); fqFlush(); finish(true); };
+  /* every part scored: mark it finished; celebrate the first time, or when they press the button */
+  function finish(pressed){ if(!F.parts.every(p=>st.shown[p.id]&&st.pts[p.id]!=null)) return; const got=upd(), pct=Math.round(100*got/total);
+    const pr=PROG[a.id]||{}; const first=!pr.done; if(!first&&!pressed&&pr.pts===got) return;
+    pr.started=pr.started||Date.now(); pr.done=true; pr.tries=(pr.tries||0)+(first||pressed?1:0); pr.best=Math.max(pr.best||0,pct); pr.pts=got; pr.total=total; PROG[a.id]=pr; saveProg();
+    if(!first&&!pressed) return;
     if(first&&!TEACHER) gainXP(40);
     const L1=line(true); cheer(true,L1); SFX.play('ok',L1); if(got===total) party();
-    const n=score.querySelector('.small')||h('<div class="small" style="width:100%"></div>'); n.textContent=`Saved: ${got} of ${total}. Bring your graphs to Ms. Mack so she can check them.`; score.append(n); };
+    const n=score.querySelector('.frqend')||h('<div class="small frqend" style="width:100%"></div>'); n.textContent=`Finished: ${got} of ${total}. Bring your graphs to Ms. Mack so she can check them.`; score.append(n); }
 }
 async function runLesson(app,a){
   const st=h(`<div class="small" style="margin:10px 0">Opening ${esc(a.title)}… Your progress saves automatically.</div>`); app.append(st);
@@ -1338,8 +1407,13 @@ function lessonBadges(){ const ls=ACTS.filter(x=>x.kind==='lesson'); if(!ls.some
   const byC={}; ls.forEach(x=>(byC[x.course]=byC[x.course]||[]).push(x));
   if(Object.values(byC).some(g=>g.length>=6&&g.every(x=>done(x.id)))) award('learnall'); }
 
-// Lab FRQs post their saved self-score here, and it goes to the gradebook.
-window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||d.type!=='apecon-frq'||!a) return; if(![...document.querySelectorAll('.labframe')].some(f=>f.contentWindow===e.source)) return;
+// Lab FRQs post their work here as the student goes (apecon-frq-work); games post a finished score (apecon-frq). Both go to the gradebook.
+const LABTELL=new Set();
+window.addEventListener('message',e=>{ const d=e.data, a=window.CUR_LAB; if(!d||(d.type!=='apecon-frq'&&d.type!=='apecon-frq-work')||!a) return; if(![...document.querySelectorAll('.labframe')].some(f=>f.contentWindow===e.source)) return;
+  if(d.type==='apecon-frq-work'){ const id=`${a.id}-${d.frq}`, tell=()=>{ if(!e.source||![...document.querySelectorAll('.labframe')].some(f=>f.contentWindow===e.source)) return false; e.source.postMessage({type:'apecon-frq-status',frq:d.frq,text:FQTEXT[fqState(id)]},'*'); };
+    if(Array.isArray(d.parts)) saveFrq({id,title:`${a.title}: ${d.title}`,course:a.course,unit:a.unit?a.unit.n:'',parts:d.parts},window.LAB_WHO);
+    if(d.now) fqFlush(); LABTELL.forEach(f=>{ if(f.id===id) fqWatch.delete(f); }); tell.id=id; LABTELL.add(tell); fqWatch.add(tell); tell(); return; }
+  if(d.auto) return;   // newer labs send their FRQs as apecon-frq-work
   logResult({id:`${a.id}-${d.frq}`,title:`${a.title}: ${d.title}`,kind:'frq',course:a.course,unit:a.unit?a.unit.n:'',pct:Math.round(100*d.points/d.total),points:d.points,total:d.total,missed:d.missed||'',minutes:''}); });
 /* ================= boot ================= */
 (async function boot(){
